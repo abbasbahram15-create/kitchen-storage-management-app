@@ -27,7 +27,9 @@ const headers = readFileSync("dist/_headers", "utf8");
 const code = readdirSync("dist/assets").filter((f) => f.endsWith(".js")).map((f) => readFileSync(`dist/assets/${f}`, "utf8")).join("");
 if (!headers.includes(`connect-src 'self' ${env.VITE_SUPABASE_URL};`)) fail("the security headers do not name the live database");
 if (!code.includes(env.VITE_SUPABASE_URL) || /127\.0\.0\.1:54321/.test(code)) fail("the app points at the wrong database");
-if (/sb_secret_|service_role/.test(code)) fail("a secret key is inside the app");
+// The Supabase library itself contains the bare words, so look for whole keys.
+const tokens = (code.match(/eyJ[\w-]+\.eyJ[\w-]+/g) ?? []).map((k) => Buffer.from(k.split(".")[1], "base64url").toString());
+if (/sb_secret_[\w-]{8,}/.test(code) || tokens.some((k) => k.includes("service_role"))) fail("a secret key is inside the app");
 if (!existsSync("dist/download/AxialKitchen.apk")) console.warn("Note: there is no Android app in this release (public/download/AxialKitchen.apk).");
 
 console.log(`
