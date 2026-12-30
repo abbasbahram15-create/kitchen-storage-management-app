@@ -1014,7 +1014,8 @@ begin
   if coalesce(p ->> 'price_month', '') !~ '^[0-9]{1,6}(\.[0-9]{1,2})?$' or coalesce(p ->> 'price_year', '') !~ '^[0-9]{1,6}(\.[0-9]{1,2})?$' then perform app.fail('cost'); end if;
   update app.config set whatsapp = coalesce(p ->> 'whatsapp', ''), phone = coalesce(p ->> 'phone', ''),
     email = coalesce(p ->> 'email', ''), notice = btrim(coalesce(p ->> 'notice', '')),
-    price_month = (p ->> 'price_month')::numeric, price_year = (p ->> 'price_year')::numeric;
+    price_month = (p ->> 'price_month')::numeric, price_year = (p ->> 'price_year')::numeric
+    where id; -- the data API refuses updates without a condition
 end $$;
 
 -- Who may call what ---------------------------------------------------------------

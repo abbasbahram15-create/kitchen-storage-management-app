@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "e2e/all.sh"
+    "e2e": "e2e/all.sh",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@fontsource-variable/alexandria": "^6.0.2",

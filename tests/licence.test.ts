@@ -116,6 +116,16 @@ describe("update gate", () => {
     expect(() => call("")).toThrow(/err\.update/);
     expect(call("50")).toContain("[]");
   });
+  it("saves contact details and refuses bad ones", async () => {
+    const now = await rpc(client(), "public_config");
+    const save = (o: object) => rpc(admin.c, "admin_save_config", { p: { whatsapp: "", phone: "", email: "", notice: "", price_month: "100", price_year: "1000", ...o } });
+    await save({ phone: "+964 770 000 0000", notice: "مرحباً" });
+    expect(await rpc(client(), "public_config")).toMatchObject({ phone: "+964 770 000 0000", notice: "مرحباً" });
+    expect(await key(save({ email: "not an email" }))).toBe("err.email");
+    expect(await key(save({ whatsapp: "+964" }))).toBe("err.phone");
+    expect(await key(save({ price_month: "free" }))).toBe("err.cost");
+    await save(now);
+  });
   it("shows prices and contact details before sign in", async () => {
     expect(await rpc(client(), "public_config")).toMatchObject({ price_month: 100, price_year: 1000 });
   });

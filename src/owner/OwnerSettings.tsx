@@ -24,7 +24,7 @@ export function OwnerSettings({ config }: { config: Config }) {
         </section>
         <form className="panel section" onSubmit={(e) => { e.preventDefault(); void job.go(); }}>
           <h2>{t("contact_details")}</h2><p className="soft">{t("contact_details_text")}</p>
-          <TextField label={t("whatsapp")} help={t("whatsapp_help")} inputMode="tel" dir="ltr" value={f.whatsapp} onChange={(v) => set("whatsapp")(v.replace(/[^\d]/g, ""))} maxLength={15} />
+          <TextField label={t("whatsapp")} help={t("whatsapp_help")} inputMode="tel" dir="ltr" value={f.whatsapp} onChange={(v) => set("whatsapp")(v.replace(/\D/g, "").slice(0, 15))} />
           <TextField label={t("phone")} inputMode="tel" dir="ltr" value={f.phone} onChange={set("phone")} maxLength={25} />
           <TextField label={t("email")} type="email" dir="ltr" value={f.email} onChange={set("email")} maxLength={120} />
           <div className="pair"><NumberField label={t("monthly_price")} value={f.price_month} onChange={set("price_month")} /><NumberField label={t("yearly_price")} value={f.price_year} onChange={set("price_year")} /></div>

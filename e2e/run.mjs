@@ -4,18 +4,20 @@ import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { createHmac } from "node:crypto";
 import { PASS, day, makeAdmin, makeCode, makeCompany, rpc, sql, unique } from "../tests/helpers.ts";
 import { serve } from "./server.mjs";
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
 const shots = new URL("./shots/", import.meta.url).pathname;
 await mkdir(shots, { recursive: true });
-const app = await serve(new URL("../dist", import.meta.url).pathname);
+const dist = process.env.DIST ?? new URL("../dist", import.meta.url).pathname;
+const app = await serve(dist);
 const browser = await chromium.launch();
 const problems = [];
 
-async function person(name, { lang = "en", phone = false } = {}) {
-  const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 820 }, hasTouch: phone, locale: lang === "ar" ? "ar-IQ" : "en-GB", acceptDownloads: true });
+async function person(name, { lang = "en", phone = false, apk = 0 } = {}) {
+  const context = await browser.newContext({ ...(apk && { userAgent: `Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile AxialKitchenApp/${apk}` }), viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 820 }, hasTouch: phone, locale: lang === "ar" ? "ar-IQ" : "en-GB", acceptDownloads: true });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && problems.push(`${name}: ${m.text()}`));
@@ -159,18 +161,54 @@ const parts = {
     const code = await makeCode(admin.c, 365); await click(boss, "Renew with a code"); await fill(boss, "Code", code); await click(boss, "Renew"); await toast(boss, "Renewed until");
     await tab(boss, "Available"); await boss.getByText("10 kg").first().waitFor();
     // A newer version is published: this person must update, and keeps what they typed.
-    const old = JSON.parse(await readFile(new URL("../dist/version.json", import.meta.url), "utf8")).build;
-    const mine = await chef.context().newPage(); await mine.close();
+    const old = JSON.parse(await readFile(`${dist}/version.json`, "utf8")).build;
     await chef.route("**/version.json*", (r) => r.fulfill({ json: { build: old + 1 } }));
     await chef.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await chef.getByRole("alertdialog").waitFor(); await shot(chef, "update-phone");
     await chef.unroute("**/version.json*"); await click(chef, "Update now");
     await click(chef, "Add food cooked"); assert.equal(await chef.getByLabel("What was cooked").inputValue(), "Half typed stew");
   },
+
+  async "authenticator, Android app and a custom role"() {
+    const admin = await makeAdmin(); const co = await makeCompany(admin.c); await co.receive("Rice", 10, 25);
+    // The owner turns on the authenticator, signs out, and then needs it to get back in.
+    const owner = await person("owner two-step"); await owner.goto(`${app.url}/admin`);
+    const login = async () => { await fill(owner, "Email", admin.email); await fill(owner, "Password", PASS); await click(owner, "Sign in"); };
+    await login(); await tab(owner, "Settings"); await click(owner, "Set up authenticator"); await owner.locator("dialog img").waitFor();
+    const key = await owner.locator("dialog .code").innerText(); await shot(owner, "authenticator-pc");
+    await fill(owner, "6-digit code from your authenticator app", "000000"); await click(owner, "Verify"); await owner.getByRole("alert").waitFor();
+    await fill(owner, "6-digit code from your authenticator app", totp(key)); await click(owner, "Verify"); await owner.getByText("You need your authenticator app to sign in").waitFor();
+    await click(owner, "Sign out"); await owner.getByRole("heading", { name: "Owner sign in" }).waitFor(); await login();
+    await owner.getByRole("heading", { name: "Authenticator" }).waitFor(); assert.equal(await owner.getByText("Companies").count(), 0);
+    await fill(owner, "6-digit code from your authenticator app", totp(key, 1)); await click(owner, "Verify"); await owner.getByRole("heading", { name: "Companies" }).waitFor();
+    // Prices and contact details reach the first page.
+    await tab(owner, "Settings"); await fill(owner, "WhatsApp", "+964 770 123 4567"); await click(owner, "Save"); await toast(owner, "Saved");
+    const visitor = await person("visitor", { phone: true }); await visitor.getByRole("link", { name: /WhatsApp/ }).waitFor(); assert.equal(await visitor.getByRole("link", { name: /WhatsApp/ }).getAttribute("href"), "https://wa.me/9647701234567"); await fits(visitor, "first page"); await visitor.screenshot({ path: `${shots}land-phone.png`, fullPage: true });
+    // A custom role sees only what was ticked.
+    const boss = await person("manager custom"); await signIn(boss, co.slug, "boss"); await tab(boss, "Users"); await click(boss, "Add user"); const d = boss.locator("dialog");
+    await d.getByLabel("Name", { exact: true }).fill("Accountant"); await d.getByRole("radio", { name: "Custom" }).check(); await d.getByRole("group", { name: "Overview" }).getByRole("radio", { name: "Can see" }).check(); await d.getByRole("group", { name: "Received" }).getByRole("radio", { name: "Can see" }).check();
+    assert.ok(await d.getByRole("checkbox", { name: "Sees prices" }).isDisabled()); await d.getByLabel("Username", { exact: true }).fill("acc"); const pass = await d.getByLabel("Password", { exact: true }).inputValue(); await d.getByRole("button", { name: "Add user" }).click(); await boss.getByText("Accountant can sign in now").waitFor(); await click(boss, "Close");
+    // Inside the Android app: the Excel file is handed over, and an old app is stopped.
+    const phone = await person("accountant on Android", { phone: true, apk: 1 }); await phone.addInitScript(() => { window.AxialAndroid = { postMessage: (m) => { window.sent = JSON.parse(m); } }; });
+    await signIn(phone, co.slug, "acc", pass); await phone.getByRole("heading", { name: "Overview" }).waitFor(); assert.deepEqual(await phone.locator(".bottom .nav-link").allInnerTexts(), ["Overview", "Received", "Available", "Settings", "Help"]);
+    await tab(phone, "Received"); await phone.locator(".row-side", { hasText: "10 kg" }).waitFor(); assert.equal(await phone.getByRole("button", { name: "Add delivery" }).count(), 0);
+    await tab(phone, "Overview"); await click(phone, "Export to Excel"); await phone.waitForFunction(() => window.sent); const sent = await phone.evaluate(() => window.sent);
+    assert.equal(sent.type, "save"); assert.match(sent.name, /\.xlsx$/); assert.equal(Buffer.from(sent.data, "base64").subarray(0, 2).toString(), "PK");
+    await phone.route("**/rpc/public_config", async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), min_apk: 2, apk_url: "https://example.com/new.apk" } }); });
+    await phone.reload(); await phone.getByRole("alertdialog", { name: "Install the new app" }).waitFor(); assert.equal(await phone.getByRole("link", { name: "Download" }).getAttribute("href"), "https://example.com/new.apk");
+  },
 };
 
+/** What an authenticator app would show, `step` half-minutes from now. */
+function totp(secret, step = 0) {
+  const bits = [...secret.replace(/\W/g, "")].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const time = Buffer.alloc(8); time.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + step));
+  const h = createHmac("sha1", Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(time).digest(); const o = h[19] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0");
+}
+
 const only = process.argv.slice(2);
-const results = await Promise.all(Object.entries(parts).filter(([n]) => !only.length || only.some((o) => n.includes(o))).map(async ([name, run]) => {
+const results = await Promise.all(Object.entries(parts).filter(([n]) => !only.length || only.some((o) => n.toLowerCase().includes(o))).map(async ([name, run]) => {
   const t = Date.now();
   try { await run(); return `PASS  ${name} (${Math.round((Date.now() - t) / 1000)}s)`; } catch (e) {
     process.exitCode = 1;
