@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { day, key, makeAdmin, makeCompany, rpc } from "./helpers";
+import { randomUUID } from "node:crypto";
+import { day, key, makeAdmin, makeCompany, rpc, sql } from "./helpers";
 
 let admin: Awaited<ReturnType<typeof makeAdmin>>;
 let co: Awaited<ReturnType<typeof makeCompany>>;
@@ -83,6 +84,37 @@ describe("cost of food", () => {
     const spent = (await usages()).reduce((s, u) => s + u.cost, 0);
     expect(spent + (await co.item("Rice")).value).toBeCloseTo(34.5, 2);
   });
+  it("costs food dated before its delivery at that delivery's price, and loses no money", async () => {
+    for (const [name, first, second, cost] of [["Lamb", 10, 50, 35], ["Oil", 50, 10, 55]] as const) {
+      await co.receive(name, 10, first, day(-9)); await co.receive(name, 10, second, day(-6));
+      await co.use([[name, 15]], day(-7)); // ten were there, five came later
+      expect((await usages()).find((u) => u.item === name).cost, name).toBe(cost);
+      expect((await co.item(name)).value + cost, name).toBeCloseTo(60, 4);
+    }
+    await co.receive("Salt", 3, 1, day(-1)); await co.use([["Salt", 2]], day(-5)); await co.use([["Salt", 1]], day(-5));
+    expect((await usages()).filter((u) => u.item === "Salt").reduce((n, u) => n + u.cost, 0)).toBeCloseTo(1, 4);
+  });
+  it("keeps bought = used + left through any mix of late, early, changed and deleted entries", async () => {
+    let seed = 7; const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const receipts: string[] = []; let allowed = 0;
+    await co.receive("A", 40, 33.33, day(-10)); await co.receive("B", 40, 7, day(-10));
+    const ids = Object.fromEntries((await co.items()).map((i) => [i.name, i.id]));
+    for (let n = 0; n < 70; n++) {
+      const name = rnd(2) ? "A" : "B", on = day(-rnd(10)), qty = (rnd(9000) + 1) / 1000;
+      const step = async () => {
+        const kind = rnd(6), all = await usages(), u = all[rnd(all.length || 1)];
+        if (kind < 2) receipts.push(await co.receive(name, qty, rnd(5000) / 100, on));
+        else if (kind < 4) await co.use([[name, qty], [name === "A" ? "B" : "A", 0.5]], on);
+        else if (kind === 4 && u) await rpc(co.manager, "update_usage", { p_company: co.id, p_id: u.id, p_item: ids[name], p_dish: "X", p_meal: "lunch", p_qty: qty, p_on: on, p_rev: u.rev });
+        else if (receipts.length) await rpc(co.manager, "delete_receipt", { p_company: co.id, p_id: receipts.splice(rnd(receipts.length), 1)[0] });
+      };
+      const got = await key(step()); expect(["allowed", "err.stock"]).toContain(got); if (got === "allowed") allowed++;
+    }
+    expect(allowed).toBeGreaterThan(40);
+    const off = sql(`select i.name, r.t, u.t, (i.received_qty - i.used_qty) * i.avg_cost from app.items i, lateral (select sum(total_cost) t from app.receipts where item_id = i.id) r,
+      lateral (select coalesce(sum(cost), 0) t from app.usages where item_id = i.id) u where i.company_id = '${co.id}' and abs(r.t - u.t - (i.received_qty - i.used_qty) * i.avg_cost) > 0.0002`);
+    expect(off).toBe("");
+  });
   it("moves stock when the manager changes which item was used", async () => {
     await co.receive("Rice", 10, 10);
     await co.receive("Pasta", 10, 20);
@@ -94,6 +126,13 @@ describe("cost of food", () => {
     expect((await co.item("Pasta")).left).toBe(7);
     expect((await usages())[0]).toMatchObject({ dish: "Pasta bake", meal: "dinner", cost: 6 });
   });
+  it("leaves another person's dish of the same name alone", async () => {
+    await co.receive("Rice", 50, 50);
+    await co.use([["Rice", 5]]); await co.use([["Rice", 7]], day(), co.manager);
+    const u = (await usages()).find((x) => x.qty === 7);
+    await rpc(co.manager, "update_usage", { p_company: co.id, p_id: u.id, p_item: u.item_id, p_dish: "Stew", p_meal: "dinner", p_qty: 7, p_on: day(), p_rev: u.rev });
+    expect((await usages()).map((x) => [x.qty, x.meal]).sort()).toEqual([[5, "lunch"], [7, "dinner"]]);
+  });
   it("corrects the name, meal and date of the whole dish, and costs it again", async () => {
     await co.receive("Rice", 10, 10, day(-3)); await co.receive("Meat", 10, 50, day(-3)); await co.receive("Rice", 10, 30, day(-1));
     await co.use([["Rice", 4], ["Meat", 2]]);
@@ -103,6 +142,58 @@ describe("cost of food", () => {
     expect(now.map((x) => [x.item, x.dish, x.meal, x.date, x.qty, x.cost])).toEqual([["Meat", "Biryani", "dinner", day(-2), 3, 15], ["Rice", "Biryani", "dinner", day(-2), 4, 4]]);
     expect((await rpc<any[]>(co.manager, "list_history", { p_company: co.id })).filter((h) => h.action === "usage.edit")).toHaveLength(2);
   });
+});
+
+describe("two people, weak Wi-Fi", () => {
+  it("saves once when Save is pressed again after a lost reply", async () => {
+    const id = randomUUID();
+    const send = (o: object = {}) => rpc(co.storage, "add_receipt", { p_company: co.id, p_item: "Rice", p_unit: "kg", p_qty: 5, p_total: 5, p_on: day(), p_send: id, ...o });
+    const both = await Promise.all([send(), send()]);
+    expect(both[0]).toBe(both[1]); expect((await co.item("Rice")).received).toBe(5);
+    expect(await key(send({ p_qty: 6 }))).toBe("err.sent_before");
+    const { id: rice } = await co.item("Rice"), dish = { p_company: co.id, p_dish: "Rice", p_meal: "lunch", p_on: day(), p_lines: [{ item: rice, qty: 2 }], p_send: randomUUID() };
+    expect(await rpc(co.chef, "add_usage", dish)).toBe(await rpc(co.chef, "add_usage", dish)); expect((await co.item("Rice")).used).toBe(2);
+    const people = { p_company: co.id, p_on: day(), p_meal: "lunch", p_customers: 3, p_employees: 0, p_send: randomUUID() };
+    expect(await rpc(co.chef, "add_headcount", people)).toBe(await rpc(co.chef, "add_headcount", people));
+  });
+  it("does not remember a save that was refused", async () => {
+    const args = { p_company: co.id, p_dish: "Rice", p_meal: "lunch", p_on: day(), p_send: randomUUID() };
+    await co.receive("Rice", 1, 1); const { id } = await co.item("Rice");
+    expect(await key(rpc(co.chef, "add_usage", { ...args, p_lines: [{ item: id, qty: 2 }] }))).toBe("err.stock");
+    expect(await key(rpc(co.chef, "add_usage", { ...args, p_lines: [{ item: id, qty: 1 }] }))).toBe("allowed");
+  });
+  it("refuses a correction typed over an older copy", async () => {
+    await co.receive("Rice", 10, 100); await co.use([["Rice", 1]]);
+    await rpc(co.chef, "add_headcount", { p_company: co.id, p_on: day(), p_meal: "lunch", p_customers: 3, p_employees: 0 });
+    const range = { p_company: co.id, p_from: day(), p_to: day() };
+    const [r] = await rpc<any[]>(co.manager, "list_receipts", range), [u] = await usages(), [h] = await rpc<any[]>(co.manager, "list_headcounts", range);
+    const edits: [string, object][] = [
+      ["update_receipt", { p_id: r.id, p_item: r.item_id, p_qty: 12, p_total: 120, p_on: day(), p_note: "", p_rev: r.rev }],
+      ["update_usage", { p_id: u.id, p_item: u.item_id, p_dish: "Soup", p_meal: "lunch", p_qty: 2, p_on: day(), p_rev: u.rev }],
+      ["update_headcount", { p_id: h.id, p_on: day(), p_meal: "lunch", p_customers: 4, p_employees: 0, p_contractors: [], p_rev: h.rev }],
+    ];
+    for (const [name, args] of edits) {
+      expect(await key(rpc(co.manager, name, { p_company: co.id, ...args })), name).toBe("allowed");
+      expect(await key(rpc(co.manager, name, { p_company: co.id, ...args })), name).toBe("err.changed");
+    }
+  });
+  it("copes with everyone saving at once", async () => {
+    await co.receive("Rice", 100, 100); await co.receive("Meat", 100, 300);
+    await co.use([["Rice", 1], ["Meat", 1]]);
+    const { id: rice } = await co.item("Rice"), { id: meat } = await co.item("Meat"), all = await usages();
+    const jobs = Array.from({ length: 24 }, (_, n) => key(n % 4 === 0 ? co.receive("Rice", 1, 1) : n % 4 === 1 ? co.use([["Meat", 1], ["Rice", 1]]) : n % 4 === 2 ? co.use([["Rice", 1], ["Meat", 1]])
+      : rpc(co.manager, "update_usage", { p_company: co.id, p_id: all[n % all.length].id, p_item: n % 8 === 3 ? rice : meat, p_dish: "X", p_meal: "lunch", p_qty: 1, p_on: day() })));
+    expect(new Set(await Promise.all(jobs))).toEqual(new Set(["allowed"]));
+    expect((await co.item("Rice")).received).toBe(106);
+  });
+});
+
+it("asks before past amounts change from kilograms to pieces", async () => {
+  await co.receive("Flour", 50, 100); const { id } = await co.item("Flour");
+  const change = (o: object = {}) => key(rpc(co.manager, "update_item", { p_company: co.id, p_id: id, p_name: "Flour", p_unit: "piece", p_low: null, ...o }));
+  expect(await change()).toBe("err.unit_used");
+  expect(await change({ p_relabel: true })).toBe("allowed");
+  expect(await co.item("Flour")).toMatchObject({ unit: "piece", left: 50 });
 });
 
 describe("people", () => {

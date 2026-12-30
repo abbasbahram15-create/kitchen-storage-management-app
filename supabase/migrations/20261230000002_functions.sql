@@ -124,23 +124,59 @@ begin
 end $$;
 
 -- Stock -----------------------------------------------------------------------
--- Replays an item's whole story in date order. Moving average cost: each delivery blends into the
--- average, each use takes the average at that moment. Corrections therefore fix later costs too.
-create function app.replay(p_item uuid) returns void
+-- Every change to a company's stock waits its turn, so no two of them work from the same old figures.
+create function app.take_turn(p_company uuid) returns void
+language plpgsql set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended(p_company::text, 0));
+end $$;
+
+-- Says whether this very save was already done, and notes it if not. A save with the same number but
+-- other contents is refused, because the first one is in the books. No number means nothing to check.
+create function app.sent_before(p_company uuid, p_send uuid, p_body jsonb) returns boolean
+language plpgsql set search_path = '' as $$
+begin
+  if p_send is null then return false; end if;
+  delete from app.sent where company_id = p_company and at < now() - interval '3 days';
+  insert into app.sent (company_id, id, body) values (p_company, p_send, p_body) on conflict do nothing;
+  if found then return false; end if;
+  if (select body from app.sent where company_id = p_company and id = p_send) is distinct from p_body then
+    perform app.fail('sent_before');
+  end if;
+  return true;
+end $$;
+
+-- Refuses a change that leaves less than nothing in stock, then costs the item's whole story again in
+-- date order. Moving average: each delivery blends into the average, each use takes the average at that
+-- moment, and corrections fix later costs too. Food dated before the delivery it came from is paid for
+-- by that delivery. What was used plus what is left always equals what was bought.
+create function app.settle(p_item uuid) returns void
 language plpgsql set search_path = '' as $$
 declare
+  i app.items;
   e record;
-  q numeric := 0;
-  avg_c numeric;
-  got numeric := 0;
-  used numeric := 0;
+  got numeric;
+  used numeric;
+  q numeric := 0;     -- in stock
+  v numeric := 0;     -- what that stock cost
+  avg_c numeric := 0;
   top numeric := 0;
+  part numeric;
+  rest numeric;
+  money numeric;
   c numeric;
+  owed_id uuid[] := '{}';
+  owed_qty numeric[] := '{}';
+  owed_cost numeric[] := '{}';
+  n int := 1;         -- first use still waiting for its delivery
 begin
-  -- Food logged before its first delivery was entered is costed at that delivery's price.
-  select total_cost / qty into avg_c from app.receipts where item_id = p_item
-    order by received_on, created_at, id limit 1;
-  avg_c := coalesce(avg_c, 0);
+  select coalesce(sum(qty), 0) into got from app.receipts where item_id = p_item;
+  select coalesce(sum(qty), 0) into used from app.usages where item_id = p_item;
+  -- Checked before any price is touched, so a refusal can never hint at one.
+  if used > got then
+    select * into i from app.items where id = p_item;
+    perform app.fail('stock', jsonb_build_object('item', i.name, 'unit', i.unit, 'short', used - got));
+  end if;
 
   for e in
     select 0 as k, id, qty, total_cost as cost, received_on as d, created_at from app.receipts where item_id = p_item
@@ -149,34 +185,40 @@ begin
     order by d, k, created_at, id
   loop
     if e.k = 0 then
-      if q <= 0 then avg_c := e.cost / e.qty;
-      else avg_c := (q * avg_c + e.cost) / (q + e.qty);
-      end if;
-      q := q + e.qty;
-      got := got + e.qty;
+      rest := e.qty;
+      money := e.cost;
+      while rest > 0 and n <= cardinality(owed_id) loop
+        part := least(rest, owed_qty[n]);
+        c := case when part = rest then money else round(e.cost * part / e.qty, 4) end;
+        rest := rest - part;
+        money := money - c;
+        owed_qty[n] := owed_qty[n] - part;
+        owed_cost[n] := owed_cost[n] + c;
+        exit when owed_qty[n] > 0;
+        update app.usages set cost = owed_cost[n] where id = owed_id[n] and cost <> owed_cost[n];
+        n := n + 1;
+      end loop;
+      q := q + rest;
+      v := v + money;
+      avg_c := case when q > 0 then v / q else e.cost / e.qty end;
       top := q;
     else
-      c := round(e.qty * avg_c, 4);
-      if c is distinct from e.cost then update app.usages set cost = c where id = e.id; end if;
-      q := q - e.qty;
-      used := used + e.qty;
+      part := least(q, e.qty);
+      c := case when part = q then v else round(v * part / q, 4) end;
+      q := q - part;
+      v := v - c;
+      if q > 0 then avg_c := v / q; end if;
+      if part < e.qty then
+        owed_id := owed_id || e.id;
+        owed_qty := owed_qty || (e.qty - part);
+        owed_cost := owed_cost || c;
+      elsif c <> e.cost then
+        update app.usages set cost = c where id = e.id;
+      end if;
     end if;
   end loop;
 
-  update app.items set received_qty = got, used_qty = used, avg_cost = avg_c, full_qty = greatest(top, 0) where id = p_item;
-end $$;
-
--- Replays, then refuses the change if it leaves less than nothing in stock.
-create function app.settle(p_item uuid) returns void
-language plpgsql set search_path = '' as $$
-declare i app.items;
-begin
-  perform app.replay(p_item);
-  select * into i from app.items where id = p_item;
-  if i.received_qty < i.used_qty then
-    perform app.fail('stock', jsonb_build_object('item', i.name, 'unit', i.unit,
-      'short', i.used_qty - i.received_qty));
-  end if;
+  update app.items set received_qty = got, used_qty = used, avg_cost = avg_c, full_qty = top where id = p_item;
 end $$;
 
 create function app.item_json(i app.items, a app.actor) returns jsonb
@@ -198,16 +240,21 @@ begin
           from app.items i where i.company_id = p_company);
 end $$;
 
-create function public.update_item(p_company uuid, p_id uuid, p_name text, p_unit text, p_low numeric)
-returns void language plpgsql security definer set search_path = '' as $$
+create function public.update_item(p_company uuid, p_id uuid, p_name text, p_unit text, p_low numeric,
+  p_relabel boolean default false) returns void
+language plpgsql security definer set search_path = '' as $$
 declare
   a app.actor := app.guard(p_company, 'manager');
   i app.items;
   n app.items;
 begin
+  perform app.take_turn(p_company);
   select * into i from app.items where id = p_id and company_id = p_company for update;
   if i.id is null then perform app.fail('missing'); end if;
   if p_unit is null or p_unit not in ('kg', 'piece') then perform app.fail('unit'); end if;
+  -- The numbers already entered stay as they are and only their unit changes, so that has to be asked for.
+  if p_unit <> i.unit and not coalesce(p_relabel, false) and (exists (select 1 from app.receipts where item_id = p_id)
+     or exists (select 1 from app.usages where item_id = p_id)) then perform app.fail('unit_used'); end if;
   if p_low < 0 or p_low > 999999999 then perform app.fail('amount'); end if;
   begin
     update app.items set name = app.text_or_fail(p_name, 80, 'item_name'), unit = p_unit, low_level = p_low
@@ -226,6 +273,7 @@ create function public.delete_item(p_company uuid, p_id uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare a app.actor := app.guard(p_company, 'manager'); i app.items;
 begin
+  perform app.take_turn(p_company);
   select * into i from app.items where id = p_id and company_id = p_company for update;
   if i.id is null then perform app.fail('missing'); end if;
   if exists (select 1 from app.receipts where item_id = p_id)
@@ -251,7 +299,7 @@ language sql stable set search_path = '' as $$
 $$;
 
 create function public.add_receipt(p_company uuid, p_item text, p_unit text, p_qty numeric,
-  p_total numeric, p_on date, p_note text default '') returns uuid
+  p_total numeric, p_on date, p_note text default '', p_send uuid default null) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare
   a app.actor := app.guard(p_company, 'received', 2);
@@ -262,11 +310,15 @@ begin
   if app.name_key(v_name) = '' then perform app.fail('item_name'); end if;
   if p_unit is null or p_unit not in ('kg', 'piece') then perform app.fail('unit'); end if;
   perform app.check_receipt(p_qty, p_total, p_on, p_note);
+  perform app.take_turn(p_company);
+  if app.sent_before(p_company, p_send, jsonb_build_array('receipt', p_item, p_unit, p_qty, p_total, p_on, p_note)) then
+    return (select result from app.sent where company_id = p_company and id = p_send);
+  end if;
 
   insert into app.items (company_id, name, unit) values (p_company, v_name, p_unit)
     on conflict (company_id, name_key) do nothing;
   select * into i from app.items
-    where company_id = p_company and name_key = app.name_key(v_name) for update;
+    where company_id = p_company and name_key = app.name_key(v_name);
   if i.unit <> p_unit then
     perform app.fail('item_unit', jsonb_build_object('item', i.name, 'unit', i.unit));
   end if;
@@ -274,12 +326,13 @@ begin
   insert into app.receipts (company_id, item_id, qty, total_cost, received_on, note, by_id, by_name)
     values (p_company, i.id, round(p_qty, 3), round(p_total, 3), p_on, btrim(coalesce(p_note, '')), a.id, a.name)
     returning id into v_id;
-  perform app.replay(i.id);
+  perform app.settle(i.id);
+  update app.sent set result = v_id where company_id = p_company and id = p_send;
   return v_id;
 end $$;
 
 create function public.update_receipt(p_company uuid, p_id uuid, p_item uuid, p_qty numeric,
-  p_total numeric, p_on date, p_note text) returns void
+  p_total numeric, p_on date, p_note text, p_rev int default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   a app.actor := app.guard(p_company, 'manager');
@@ -288,14 +341,14 @@ declare
   i uuid;
 begin
   perform app.check_receipt(p_qty, p_total, p_on, p_note);
+  perform app.take_turn(p_company);
   select * into r from app.receipts where id = p_id and company_id = p_company;
   if r.id is null or not exists (select 1 from app.items where id = p_item and company_id = p_company) then
     perform app.fail('missing');
   end if;
-  perform 1 from app.items where id in (r.item_id, p_item) order by id for update;
-  select * into r from app.receipts where id = p_id for update;
-  if r.id is null then perform app.fail('missing'); end if;
-  update app.receipts set item_id = p_item, qty = round(p_qty, 3), total_cost = round(p_total, 3),
+  -- Someone else corrected it while this form was open: saving would undo their work.
+  if p_rev <> r.rev then perform app.fail('changed'); end if;
+  update app.receipts set rev = rev + 1, item_id = p_item, qty = round(p_qty, 3), total_cost = round(p_total, 3),
     received_on = p_on, note = btrim(coalesce(p_note, '')) where id = p_id returning * into n;
   for i in select distinct x from unnest(array[r.item_id, n.item_id]) x loop perform app.settle(i); end loop;
   perform app.record(a, 'receipt.edit', app.receipt_json(r), app.receipt_json(n));
@@ -305,11 +358,10 @@ create function public.delete_receipt(p_company uuid, p_id uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare a app.actor := app.guard(p_company, 'manager'); r app.receipts;
 begin
+  perform app.take_turn(p_company);
   select * into r from app.receipts where id = p_id and company_id = p_company;
   if r.id is null then perform app.fail('missing'); end if;
-  perform 1 from app.items where id = r.item_id for update;
-  delete from app.receipts where id = p_id returning * into r;
-  if r.id is null then perform app.fail('missing'); end if;
+  delete from app.receipts where id = p_id;
   perform app.settle(r.item_id);
   perform app.record(a, 'receipt.delete', app.receipt_json(r), null);
 end $$;
@@ -322,7 +374,7 @@ begin
   return (select coalesce(jsonb_agg(x.j order by x.received_on desc, x.created_at desc), '[]') from (
     select r.received_on, r.created_at,
       jsonb_build_object('id', r.id, 'item_id', r.item_id, 'item', i.name, 'unit', i.unit, 'qty', r.qty,
-        'date', r.received_on, 'note', r.note, 'by', r.by_name, 'at', r.created_at)
+        'date', r.received_on, 'note', r.note, 'by', r.by_name, 'at', r.created_at, 'rev', r.rev)
       || case when a.sees_prices then jsonb_build_object('total', r.total_cost,
            'unit_cost', round(r.total_cost / r.qty, 4)) else '{}' end as j
     from app.receipts r join app.items i on i.id = r.item_id
@@ -343,8 +395,9 @@ begin
 end $$;
 
 -- p_lines: [{"item": uuid, "qty": number}, ...]
-create function public.add_usage(p_company uuid, p_dish text, p_meal text, p_on date, p_lines jsonb)
-returns uuid language plpgsql security definer set search_path = '' as $$
+create function public.add_usage(p_company uuid, p_dish text, p_meal text, p_on date, p_lines jsonb,
+  p_send uuid default null) returns uuid
+language plpgsql security definer set search_path = '' as $$
 declare
   a app.actor := app.guard(p_company, 'used', 2);
   v_dish text := app.text_or_fail(p_dish, 120, 'dish');
@@ -358,9 +411,11 @@ begin
   if jsonb_typeof(p_lines) is distinct from 'array' or jsonb_array_length(p_lines) not between 1 and 100 then
     perform app.fail('lines');
   end if;
+  perform app.take_turn(p_company);
+  if app.sent_before(p_company, p_send, jsonb_build_array('usage', p_dish, p_meal, p_on, p_lines)) then
+    return (select result from app.sent where company_id = p_company and id = p_send);
+  end if;
   select array_agg(distinct x.item) into ids from jsonb_to_recordset(p_lines) x(item uuid, qty numeric);
-  -- Lock in a fixed order so two cooks saving at once queue instead of deadlocking.
-  perform 1 from app.items where id = any (ids) and company_id = p_company order by id for update;
   if (select count(*) from app.items where id = any (ids) and company_id = p_company)
      <> cardinality(ids) or array_position(ids, null) is not null then perform app.fail('missing'); end if;
 
@@ -370,11 +425,14 @@ begin
       values (p_company, l.item, v_group, v_dish, p_meal, round(l.qty, 3), p_on, a.id, a.name);
   end loop;
   foreach i in array ids loop perform app.settle(i); end loop;
+  update app.sent set result = v_group where company_id = p_company and id = p_send;
   return v_group;
 end $$;
 
+-- The dish name, meal and date belong to the whole dish, so correcting them on one item corrects the
+-- others that were saved with it.
 create function public.update_usage(p_company uuid, p_id uuid, p_item uuid, p_dish text, p_meal text,
-  p_qty numeric, p_on date) returns void
+  p_qty numeric, p_on date, p_rev int default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   a app.actor := app.guard(p_company, 'manager');
@@ -388,39 +446,34 @@ begin
   perform app.check_meal(p_meal);
   perform app.check_date(p_on);
   if p_qty is null or round(p_qty, 3) <= 0 or p_qty > 999999999 or p_qty = 'NaN' then perform app.fail('amount'); end if;
+  perform app.take_turn(p_company);
   select * into u from app.usages where id = p_id and company_id = p_company;
   if u.id is null or not exists (select 1 from app.items where id = p_item and company_id = p_company) then
     perform app.fail('missing');
   end if;
-  -- Every item cooked into the same dish, as the Used tab shows it: same day, meal and name.
-  select array_agg(distinct x.item_id) || array[u.item_id, p_item] into v_items from app.usages x
-    where x.company_id = p_company and x.used_on = u.used_on and x.meal = u.meal and app.name_key(x.dish) = app.name_key(u.dish);
-  perform 1 from app.items where id = any(v_items) order by id for update;
-  select * into u from app.usages where id = p_id for update;
-  if u.id is null then perform app.fail('missing'); end if;
-  update app.usages set item_id = p_item, dish = v_dish, meal = p_meal, qty = round(p_qty, 3), used_on = p_on
+  if p_rev <> u.rev then perform app.fail('changed'); end if;
+  update app.usages set rev = rev + 1, item_id = p_item, dish = v_dish, meal = p_meal, qty = round(p_qty, 3), used_on = p_on
     where id = p_id returning * into n;
+  v_items := array[u.item_id, n.item_id];
   perform app.record(a, 'usage.edit', app.usage_json(u), app.usage_json(n));
-  if (u.dish, u.meal, u.used_on) is distinct from (n.dish, n.meal, n.used_on) then
-    for o in select * from app.usages x where x.company_id = p_company and x.id <> p_id and x.item_id = any(v_items)
-        and x.used_on = u.used_on and x.meal = u.meal and app.name_key(x.dish) = app.name_key(u.dish) for update loop
-      update app.usages set dish = v_dish, meal = p_meal, used_on = p_on where id = o.id returning * into n;
-      perform app.record(a, 'usage.edit', app.usage_json(o), app.usage_json(n));
-    end loop;
-  end if;
-  for i in select distinct x from unnest(v_items) x order by x loop perform app.settle(i); end loop;
+  for o in select * from app.usages x where x.company_id = p_company and x.dish_id = u.dish_id and x.id <> p_id
+      and (x.dish, x.meal, x.used_on) is distinct from (v_dish, p_meal, p_on) loop
+    update app.usages set rev = rev + 1, dish = v_dish, meal = p_meal, used_on = p_on where id = o.id returning * into n;
+    v_items := v_items || n.item_id;
+    perform app.record(a, 'usage.edit', app.usage_json(o), app.usage_json(n));
+  end loop;
+  for i in select distinct x from unnest(v_items) x loop perform app.settle(i); end loop;
 end $$;
 
 create function public.delete_usage(p_company uuid, p_id uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare a app.actor := app.guard(p_company, 'manager'); u app.usages;
 begin
+  perform app.take_turn(p_company);
   select * into u from app.usages where id = p_id and company_id = p_company;
   if u.id is null then perform app.fail('missing'); end if;
-  perform 1 from app.items where id = u.item_id for update;
-  delete from app.usages where id = p_id returning * into u;
-  if u.id is null then perform app.fail('missing'); end if;
-  perform app.replay(u.item_id);
+  delete from app.usages where id = p_id;
+  perform app.settle(u.item_id);
   perform app.record(a, 'usage.delete', app.usage_json(u), null);
 end $$;
 
@@ -432,7 +485,7 @@ begin
   return (select coalesce(jsonb_agg(x.j order by x.used_on desc, x.created_at desc, x.name), '[]') from (
     select u.used_on, u.created_at, i.name,
       jsonb_build_object('id', u.id, 'dish_id', u.dish_id, 'item_id', u.item_id, 'item', i.name, 'unit', i.unit,
-        'qty', u.qty, 'dish', u.dish, 'meal', u.meal, 'date', u.used_on, 'by', u.by_name, 'at', u.created_at)
+        'qty', u.qty, 'dish', u.dish, 'meal', u.meal, 'date', u.used_on, 'by', u.by_name, 'at', u.created_at, 'rev', u.rev)
       || case when a.sees_prices then jsonb_build_object('cost', u.cost) else '{}' end as j
     from app.usages u join app.items i on i.id = u.item_id
     where u.company_id = p_company and u.used_on between p_from and p_to) x);
@@ -442,7 +495,7 @@ end $$;
 create function app.headcount_json(p_id uuid) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object('id', h.id, 'date', h.served_on, 'meal', h.meal, 'customers', h.customers,
-    'employees', h.employees, 'by', h.by_name, 'at', h.created_at,
+    'employees', h.employees, 'by', h.by_name, 'at', h.created_at, 'rev', h.rev,
     'contractors', coalesce((select jsonb_agg(jsonb_build_object('name', c.name, 'workers', k.workers) order by c.name)
       from app.contractor_counts k join app.contractors c on c.id = k.contractor_id
       where k.headcount_id = h.id), '[]'))
@@ -485,50 +538,58 @@ begin
 end $$;
 
 create function public.add_headcount(p_company uuid, p_on date, p_meal text, p_customers int,
-  p_employees int, p_contractors jsonb default '[]') returns uuid
+  p_employees int, p_contractors jsonb default '[]', p_send uuid default null) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare a app.actor := app.guard(p_company, 'customers', 2); v_id uuid;
 begin
   perform app.check_date(p_on);
   perform app.check_meal(p_meal);
   perform app.check_people(p_customers, p_employees, p_contractors);
+  perform app.take_turn(p_company);
+  if app.sent_before(p_company, p_send, jsonb_build_array('people', p_on, p_meal, p_customers, p_employees, p_contractors)) then
+    return (select result from app.sent where company_id = p_company and id = p_send);
+  end if;
   insert into app.headcounts (company_id, served_on, meal, customers, employees, by_id, by_name)
     values (p_company, p_on, p_meal, p_customers, p_employees, a.id, a.name)
     on conflict (company_id, served_on, meal) do nothing returning id into v_id;
   if v_id is null then perform app.fail('meal_exists'); end if;
   perform app.set_contractors(p_company, v_id, p_contractors);
+  update app.sent set result = v_id where company_id = p_company and id = p_send;
   return v_id;
 end $$;
 
 create function public.update_headcount(p_company uuid, p_id uuid, p_on date, p_meal text, p_customers int,
-  p_employees int, p_contractors jsonb) returns void
+  p_employees int, p_contractors jsonb, p_rev int default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare a app.actor := app.guard(p_company, 'manager'); v_before jsonb;
 begin
   perform app.check_date(p_on);
   perform app.check_meal(p_meal);
   perform app.check_people(p_customers, p_employees, p_contractors);
-  perform 1 from app.headcounts where id = p_id and company_id = p_company for update;
+  perform app.take_turn(p_company);
+  perform 1 from app.headcounts where id = p_id and company_id = p_company;
   if not found then perform app.fail('missing'); end if;
   v_before := app.headcount_json(p_id);
+  if p_rev <> (v_before ->> 'rev')::int then perform app.fail('changed'); end if;
   begin
-    update app.headcounts set served_on = p_on, meal = p_meal, customers = p_customers, employees = p_employees
+    update app.headcounts set rev = rev + 1, served_on = p_on, meal = p_meal, customers = p_customers, employees = p_employees
       where id = p_id;
   exception when unique_violation then perform app.fail('meal_exists');
   end;
   perform app.set_contractors(p_company, p_id, p_contractors);
-  perform app.record(a, 'people.edit', v_before, app.headcount_json(p_id));
+  perform app.record(a, 'people.edit', v_before - 'rev', app.headcount_json(p_id) - 'rev');
 end $$;
 
 create function public.delete_headcount(p_company uuid, p_id uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare a app.actor := app.guard(p_company, 'manager'); v_before jsonb;
 begin
-  perform 1 from app.headcounts where id = p_id and company_id = p_company for update;
+  perform app.take_turn(p_company);
+  perform 1 from app.headcounts where id = p_id and company_id = p_company;
   if not found then perform app.fail('missing'); end if;
   v_before := app.headcount_json(p_id);
   delete from app.headcounts where id = p_id;
-  perform app.record(a, 'people.delete', v_before, null);
+  perform app.record(a, 'people.delete', v_before - 'rev', null);
 end $$;
 
 create function public.list_headcounts(p_company uuid, p_from date, p_to date) returns jsonb
@@ -687,6 +748,8 @@ begin
       p_customers = (v ->> 'customers')::int, p_reports = (v ->> 'reports')::int, sees_prices = (v ->> 'prices')::boolean
       where id = p_id returning * into n;
     perform app.check_seats(p_company);
+    -- Access taken away ends every session, so giving it back later means signing in again.
+    if not n.active then delete from auth.sessions where user_id = p_id; end if;
   end if;
   perform app.record(a, 'member.edit', app.member_json(m) - 'last_seen_at' - 'id', app.member_json(n) - 'last_seen_at' - 'id');
 end $$;
@@ -885,13 +948,13 @@ language sql stable security definer set search_path = '' as $$
   select slug from app.companies where id = p_company
 $$;
 
--- Notes the reset and ends the person's other sessions.
+-- Notes the reset and signs the person out everywhere.
 create function public.svc_password_changed(p_actor uuid, p_member uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare m app.members; a app.actor;
 begin
   select * into m from app.members where id = p_member;
-  delete from auth.sessions where user_id = p_member and p_actor <> p_member;
+  delete from auth.sessions where user_id = p_member;
   a.company_id := m.company_id;
   select coalesce((select full_name from app.members where id = p_actor),
                   (select name from app.platform_admins where id = p_actor)),
@@ -915,7 +978,8 @@ begin
       order by c.created_at desc), '[]') from app.companies c);
 end $$;
 
-create function public.admin_update_company(p_company uuid, p_add_days int, p_locked boolean, p_note text) returns void
+create function public.admin_update_company(p_company uuid, p_add_days int, p_locked boolean, p_note text,
+  p_send uuid default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare c app.companies; n app.companies; v_admin text;
 begin
@@ -924,6 +988,7 @@ begin
   select name into v_admin from app.platform_admins where id = app.uid();
   select * into c from app.companies where id = p_company for update;
   if c.id is null then perform app.fail('missing'); end if;
+  if app.sent_before(p_company, p_send, jsonb_build_array('company', p_add_days, p_locked, p_note)) then return; end if;
   update app.companies set locked = coalesce(p_locked, locked), admin_note = left(coalesce(p_note, admin_note), 1000),
     expires_at = case when p_add_days > 0 then greatest(expires_at, now()) else expires_at end + make_interval(days => p_add_days)
     where id = p_company returning * into n;
@@ -1048,5 +1113,7 @@ begin
     end if;
   end loop;
 end $$;
--- Functions added later start with no access until granted.
-alter default privileges in schema public revoke execute on functions from public, anon, authenticated, service_role;
+-- Functions added later start with no access until granted. PostgreSQL lets everyone run a new function
+-- by default, and only the first line, which names no schema, can take that away.
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke execute on functions from anon, authenticated, service_role;

@@ -91,7 +91,7 @@ create table app.items (
   name_key text not null generated always as (app.name_key(name)) stored check (name_key <> ''),
   unit text not null check (unit in ('kg', 'piece')),
   low_level numeric(12,3) check (low_level >= 0),
-  -- Kept in step with receipts and usages by app.replay()
+  -- Kept in step with receipts and usages by app.settle()
   received_qty numeric(16,3) not null default 0,
   used_qty numeric(16,3) not null default 0,
   avg_cost numeric(24,10) not null default 0,
@@ -110,6 +110,7 @@ create table app.receipts (
   note text not null default '' check (char_length(note) <= 200),
   by_id uuid not null,
   by_name text not null,
+  rev integer not null default 1, -- goes up with every correction
   created_at timestamptz not null default now()
 );
 create index receipts_item on app.receipts (item_id, received_on);
@@ -127,6 +128,7 @@ create table app.usages (
   used_on date not null,
   by_id uuid not null,
   by_name text not null,
+  rev integer not null default 1, -- goes up with every correction
   created_at timestamptz not null default now()
 );
 create index usages_item on app.usages (item_id, used_on);
@@ -150,6 +152,7 @@ create table app.headcounts (
   employees integer not null default 0 check (employees between 0 and 1000000),
   by_id uuid not null,
   by_name text not null,
+  rev integer not null default 1, -- goes up with every correction
   created_at timestamptz not null default now(),
   unique (company_id, served_on, meal)
 );
@@ -161,6 +164,16 @@ create table app.contractor_counts (
   primary key (headcount_id, contractor_id)
 );
 create index contractor_counts_contractor on app.contractor_counts (contractor_id);
+
+-- Saves already done, so pressing Save again after a lost reply does not save twice.
+create table app.sent (
+  company_id uuid not null references app.companies (id),
+  id uuid not null,
+  body jsonb not null,
+  result uuid,
+  at timestamptz not null default now(),
+  primary key (company_id, id)
+);
 
 -- History and help ------------------------------------------------------------
 create table app.history (
@@ -186,6 +199,21 @@ create table app.help_messages (
 );
 create index help_member on app.help_messages (member_id, id);
 create index help_company on app.help_messages (company_id);
+
+-- Sign-in names are made-up addresses nobody can receive mail at. The sign-in service lets people
+-- change their own address, and a real one could be used to get back in after a password reset.
+create function app.keep_sign_in_name() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if old.email like '%.axialkitchen.invalid'
+     and (new.email is distinct from old.email or coalesce(new.email_change, '') <> ''
+          or coalesce(new.phone, '') <> coalesce(old.phone, '') or coalesce(new.phone_change, '') <> '') then
+    raise exception 'A sign-in name cannot be changed';
+  end if;
+  return new;
+end $$;
+create trigger keep_sign_in_name before update on auth.users
+  for each row execute function app.keep_sign_in_name();
 
 -- Row security on every table with no policies: even a stray grant exposes nothing.
 do $$

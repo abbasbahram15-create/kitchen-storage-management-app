@@ -87,6 +87,26 @@ describe("who can call what", () => {
     expect(seen).toContain("Rice");
     expect(seen).not.toMatch(/cost|total|value/);
   });
+  it("gives a chef no hint of a price, however large the amount", async () => {
+    await co.receive("Saffron", 1, 250000); const { id } = await co.item("Saffron");
+    for (const qty of [2, 1e6, 39e7, 41e7, 999999999])
+      expect(await key(rpc(co.chef, "add_usage", { p_company: co.id, p_dish: "X", p_meal: "lunch", p_on: day(), p_lines: [{ item: id, qty }] })), String(qty)).toBe("err.stock");
+  });
+  it("keeps new functions closed until someone opens them", () => {
+    expect(sql("begin; create function public.zz() returns int language sql as 'select 1'; select has_function_privilege('anon', 'public.zz()', 'execute'), has_function_privilege('authenticated', 'public.zz()', 'execute'); rollback")).toBe("f|f");
+  });
+  it("lets nobody change the address they sign in with", async () => {
+    const c = await makeCompany(admin.c);
+    for (const who of [c.manager, c.chef]) {
+      const token = (await who.auth.getSession()).data.session!.access_token;
+      for (const change of [{ email: "thief@example.com" }, { phone: "+15555550100" }]) {
+        const res = await fetch(`${URL}/auth/v1/user`, { method: "PUT", headers: { apikey: PUBLIC_KEY, authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(change) });
+        expect(res.ok, JSON.stringify(change)).toBe(false);
+      }
+    }
+    expect(sql(`select count(*) from auth.users u join app.members m on m.id = u.id where m.company_id = '${c.id}' and (u.email not like '%.invalid' or coalesce(u.email_change, '') <> '' or u.phone is not null)`)).toBe("0");
+    expect((await c.chef.auth.updateUser({ password: "my-own-new-pass" })).error).toBeNull(); // their password is still theirs to change
+  });
   it("does not let a stranger sign up", async () => {
     const res = await fetch(`${URL}/auth/v1/signup`, { method: "POST", headers: { apikey: PUBLIC_KEY, "content-type": "application/json" }, body: JSON.stringify({ email: "x@example.com", password: PASS }) });
     expect(res.ok).toBe(false);
@@ -105,6 +125,7 @@ describe("users", () => {
     const chef = list.find((m) => m.username === "chef");
     await rpc(c.manager, "update_member", { p_company: c.id, p_id: chef.id, p_full_name: "chef", p_role: "chef", p_perms: {}, p_active: false });
     expect(await key(rpc(c.chef, "list_items", { p_company: c.id }))).toBe("err.signin"); // at once, not at next sign-in
+    expect(sql(`select count(*) from auth.sessions where user_id = '${chef.id}'`)).toBe("0"); // so access given back later needs a new sign-in
     await add(9);
     expect(await key(rpc(c.manager, "update_member", { p_company: c.id, p_id: chef.id, p_full_name: "chef", p_role: "chef", p_perms: {}, p_active: true }))).toBe("err.seats");
   });
