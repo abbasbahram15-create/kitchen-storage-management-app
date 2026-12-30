@@ -131,6 +131,7 @@ describe("users", () => {
     await account({ action: "set_password", company: co.id, member: chef.id, password: "new-password-1" }, co.manager);
     expect(await key(signIn("chef", co.slug))).toBe("err.login");
     await signIn("chef", co.slug, "new-password-1");
+    expect(await key(rpc(co.chef, "list_items", { p_company: co.id }))).toBe("err.signin"); // a phone already signed in stops at once
     expect((await co.chef.auth.refreshSession()).error).toBeTruthy();
     expect(await key(account({ action: "set_password", company: co.id, member: chef.id, password: "short" }, co.manager))).toBe("err.password");
   });

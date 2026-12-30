@@ -1,0 +1,90 @@
+import { useRef, useState } from "react";
+import type { Item, Receipt, Unit } from "../lib/api";
+import { useI18n } from "../lib/i18n";
+import { isoDay, parseNumber, tidy, useDraft } from "../lib/tools";
+import { useList, useSend, useWorkspace } from "../lib/workspace";
+import { Button, Choice, Combo, Confirm, DateField, Dialog, Empty, NumberField, Problem, RangePicker, Show, TextField, fold, rangeOf, useJob, useToast } from "../ui/kit";
+import { Day, Row, groupBy } from "./shared";
+
+export function Received() {
+  const { t, qty, money } = useI18n();
+  const { perms, manager, company } = useWorkspace();
+  const [range, setRange] = useState(() => rangeOf("7"));
+  const [open, setOpen] = useState<Receipt | "new" | null>(null);
+  const list = useList<Receipt[]>("list_receipts", { p_from: range.from, p_to: range.to });
+  const add = perms.received >= 2 && <Button look="main" icon="plus" onClick={() => setOpen("new")}>{t("add_delivery")}</Button>;
+  const cash = (n: number, unit = false) => money(n, company.currency, unit);
+  return (
+    <>
+      <header className="page-head"><h1>{t("received")}</h1><RangePicker value={range} onChange={setRange} />{add}</header>
+      <Show query={list}>
+        {(rows) => rows.length === 0 ? <div className="panel"><Empty title={t("received_empty")} text={perms.received >= 2 ? t("received_empty_text") : undefined} /></div> :
+          groupBy(rows, (r) => r.date).map(([date, day]) => (
+            <Day key={date} date={date} side={perms.prices && cash(day.reduce((s, r) => s + (r.total ?? 0), 0))}>
+              <ul className="rows">
+                {day.map((r) => <Row key={r.id} onOpen={manager ? () => setOpen(r) : undefined} main={<bdi>{r.item}</bdi>} side={qty(r.qty, r.unit)}
+                  note={<>{t("by", { name: r.by })}{r.note && <><br />{r.note}</>}</>}
+                  sideNote={r.total !== undefined && <><bdi>{cash(r.total)}</bdi>{r.unit_cost !== undefined && <>, <bdi>{cash(r.unit_cost, true)}{t(r.unit === "kg" ? "per_kg" : "per_piece")}</bdi></>}</>} />)}
+              </ul>
+            </Day>
+          ))}
+      </Show>
+      {open && <ReceiptForm key={open === "new" ? "new" : open.id} old={open === "new" ? null : open} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+interface Form { item: string; unit: Unit; qty: string; price: string; total: string; typed: "price" | "total"; on: string; note: string }
+
+function ReceiptForm({ old, onClose }: { old: Receipt | null; onClose: () => void }) {
+  const i = useI18n();
+  const { t, qty: amount } = i;
+  const { company } = useWorkspace();
+  const send = useSend();
+  const toast = useToast();
+  const items = useList<Item[]>("list_items").data ?? [];
+  const [draft, changeDraft, clearDraft] = useDraft<Form>(`receipt-${company.id}`, () => ({ item: "", unit: "kg", qty: "", price: "", total: "", typed: "total", on: isoDay(), note: "" }));
+  const [edit, setEdit] = useState<Form>(() => ({ item: old?.item ?? "", unit: old?.unit ?? "kg", qty: tidy(old?.qty ?? 0), price: tidy(old?.unit_cost ?? 0, 4), total: tidy(old?.total ?? 0, 2), typed: "total", on: old?.date ?? isoDay(), note: old?.note ?? "" }));
+  const f = old ? edit : draft;
+  const change = old ? (c: Partial<Form>) => setEdit((e) => ({ ...e, ...c })) : changeDraft;
+  const [deleting, setDeleting] = useState(false);
+  const again = useRef(false);
+  const known = items.find((x) => fold(x.name) === fold(f.item));
+
+  // Whichever price was typed last leads; the other follows the amount.
+  const follow = (next: Form): Partial<Form> => {
+    const q = parseNumber(next.qty), lead = parseNumber(next[next.typed]);
+    const other = next.typed === "price" ? "total" : "price";
+    return { [other]: q && lead !== null ? tidy(next.typed === "price" ? q * lead : lead / q, next.typed === "price" ? 2 : 4) : "" };
+  };
+  const set = (c: Partial<Form>) => change({ ...c, ...follow({ ...f, ...c }) });
+
+  const job = useJob(async () => {
+    const qty = parseNumber(f.qty), total = parseNumber(f.total);
+    const values = { p_qty: qty, p_total: total, p_on: f.on, p_note: f.note };
+    if (old) await send("update_receipt", { p_id: old.id, p_item: known?.id ?? null, ...values });
+    else await send("add_receipt", { p_item: f.item, p_unit: known?.unit ?? f.unit, ...values });
+    toast(`${t("saved")}: ${known?.name ?? f.item.trim()}, ${amount(qty ?? 0, known?.unit ?? f.unit)}`);
+    if (!old) clearDraft();
+  });
+  const save = async () => { const stay = again.current; again.current = false; if (await job.go()) { if (stay) change({ on: f.on }); else onClose(); } };
+  if (old && deleting) return <Confirm title={t("confirm_delete")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_receipt", { p_id: old.id })} onClose={onClose} />;
+  const unit = known?.unit ?? f.unit;
+  return (
+    <Dialog title={t(old ? "edit_delivery" : "add_delivery")} onClose={onClose} onSubmit={save}
+      actions={<>{old ? <Button className="start" look="quiet" icon="trash" onClick={() => setDeleting(true)}>{t("delete")}</Button> : <Button type="submit" disabled={job.busy} onClick={() => { again.current = true; }}>{t("save_another")}</Button>}<Button type="submit" look="main" busy={job.busy} onClick={() => { again.current = false; }}>{t("save")}</Button></>}>
+      <Combo label={t("item")} value={f.item} placeholder={t("item_hint")} options={items} onText={(item) => change({ item })} onPick={(o) => change({ item: o.name, unit: o.unit })}
+        detail={(o) => o.left !== undefined ? t("left_n", { n: amount(o.left, o.unit) }) : t(o.unit === "kg" ? "unit_kg" : "unit_piece")} other={old ? undefined : (name) => t("new_item", { name })} empty={old ? t("nothing_found") : undefined} />
+      <Choice label={t("measured_in")} value={unit} disabled={!!known || !!old} onChange={(u) => change({ unit: u })} options={[{ value: "kg", label: t("unit_kg") }, { value: "piece", label: t("unit_piece") }]} />
+      <NumberField label={t("amount")} suffix={t(unit)} value={f.qty} onChange={(qty) => set({ qty })} />
+      <div className="pair">
+        <NumberField label={t(unit === "kg" ? "price_per_kg" : "price_per_piece")} suffix={company.currency} value={f.price} onChange={(price) => set({ price, typed: "price" })} />
+        <NumberField label={t("total_cost")} suffix={company.currency} value={f.total} onChange={(total) => set({ total, typed: "total" })} />
+      </div>
+      <p className="field-help">{t("price_hint")}</p>
+      <DateField label={t("received_on")} value={f.on} onChange={(on) => change({ on })} />
+      <TextField label={t("note")} value={f.note} maxLength={200} onChange={(note) => change({ note })} />
+      {job.error && <Problem text={job.error} />}
+    </Dialog>
+  );
+}

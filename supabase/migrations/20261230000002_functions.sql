@@ -23,13 +23,21 @@ begin
   end if;
 end $$;
 
+-- The signed-in person, but only while their session still exists. A sign-in token stays valid
+-- for up to an hour by itself; this makes sign-out and password resets count at once.
+create function app.uid() returns uuid
+language sql stable set search_path = '' as $$
+  select s.user_id from auth.sessions s
+  where s.id = nullif(auth.jwt() ->> 'session_id', '')::uuid and s.user_id = auth.uid()
+$$;
+
 -- An owner account that has set up an authenticator must have used it in this session.
 create function app.is_admin() returns boolean
 language sql stable set search_path = '' as $$
-  select exists (select 1 from app.platform_admins a where a.id = (select auth.uid()))
+  select exists (select 1 from app.platform_admins a where a.id = (select app.uid()))
      and (coalesce((select auth.jwt()) ->> 'aal', 'aal1') = 'aal2'
           or not exists (select 1 from auth.mfa_factors f
-                         where f.user_id = (select auth.uid()) and f.status = 'verified'))
+                         where f.user_id = (select app.uid()) and f.status = 'verified'))
 $$;
 
 create function app.require_admin() returns void
@@ -50,16 +58,16 @@ declare
   ok boolean;
 begin
   perform app.check_build();
-  if auth.uid() is null then perform app.fail('signin'); end if;
+  if app.uid() is null then perform app.fail('signin'); end if;
 
   if app.is_admin() then
     if not exists (select 1 from app.companies where id = p_company) then perform app.fail('missing'); end if;
     select id, 'support', name, p_company, 2, 2, 1, 2, 1, true into a
-      from app.platform_admins where id = auth.uid();
+      from app.platform_admins where id = app.uid();
     return a;
   end if;
 
-  select * into m from app.members where id = auth.uid() and active;
+  select * into m from app.members where id = app.uid() and active;
   if m.id is null then perform app.fail('signin'); end if;
   if p_company is distinct from m.company_id then perform app.fail('forbidden'); end if;
 
@@ -716,13 +724,13 @@ create function public.me() returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare m app.members; c app.companies;
 begin
-  if auth.uid() is null then perform app.fail('signin'); end if;
-  if exists (select 1 from app.platform_admins where id = auth.uid()) then
+  if app.uid() is null then perform app.fail('signin'); end if;
+  if exists (select 1 from app.platform_admins where id = app.uid()) then
     return jsonb_build_object('kind', 'admin', 'verified', app.is_admin(), 'config', app.config_json(),
       'unread', case when app.is_admin() then
         (select count(*) from app.help_messages where not from_support and read_at is null) else 0 end);
   end if;
-  update app.members set last_seen_at = now() where id = auth.uid() and active returning * into m;
+  update app.members set last_seen_at = now() where id = app.uid() and active returning * into m;
   if m.id is null then return jsonb_build_object('kind', 'none'); end if;
   select * into c from app.companies where id = m.company_id;
   return jsonb_build_object('kind', 'member', 'member', app.member_json(m), 'config', app.config_json(),
@@ -737,7 +745,7 @@ create function public.help_list() returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare m app.members;
 begin
-  select * into m from app.members where id = auth.uid() and active;
+  select * into m from app.members where id = app.uid() and active;
   if m.id is null then perform app.fail('signin'); end if;
   update app.help_messages set read_at = now() where member_id = m.id and from_support and read_at is null;
   return (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'from_support', x.from_support, 'body', x.body,
@@ -749,7 +757,7 @@ create function public.help_send(p_body text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare m app.members; v text := btrim(coalesce(p_body, ''));
 begin
-  select * into m from app.members where id = auth.uid() and active for update;
+  select * into m from app.members where id = app.uid() and active for update;
   if m.id is null then perform app.fail('signin'); end if;
   if v = '' or char_length(v) > 2000 then perform app.fail('message'); end if;
   if (select count(*) from app.help_messages where member_id = m.id and not from_support
@@ -780,7 +788,7 @@ language plpgsql security definer set search_path = '' as $$
 declare m app.members; c app.companies; k app.license_codes;
 begin
   perform app.check_build();
-  select * into m from app.members where id = auth.uid() and active and role = 'manager';
+  select * into m from app.members where id = app.uid() and active and role = 'manager';
   if m.id is null then perform app.fail('forbidden'); end if;
   select * into c from app.companies where id = m.company_id for update;
   if c.locked then perform app.fail('locked'); end if;
@@ -899,7 +907,7 @@ declare c app.companies; n app.companies; v_admin text;
 begin
   perform app.require_admin();
   if p_add_days is null or p_add_days not between 0 and 3650 then perform app.fail('days'); end if;
-  select name into v_admin from app.platform_admins where id = auth.uid();
+  select name into v_admin from app.platform_admins where id = app.uid();
   select * into c from app.companies where id = p_company for update;
   if c.id is null then perform app.fail('missing'); end if;
   update app.companies set locked = coalesce(p_locked, locked), admin_note = left(coalesce(p_note, admin_note), 1000),

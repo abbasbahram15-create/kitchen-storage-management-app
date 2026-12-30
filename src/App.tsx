@@ -1,0 +1,85 @@
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Navigate, Route, Routes } from "react-router";
+import type { Session } from "@supabase/supabase-js";
+import { AppError, call, onRefusal, supabase, type Config, type Me } from "./lib/api";
+import { useI18n } from "./lib/i18n";
+import { apkVersion, clearDrafts } from "./lib/tools";
+import { useUpdateNeeded } from "./lib/update";
+import { FULL } from "./lib/workspace";
+import { Kitchen } from "./kitchen/Kitchen";
+import { Landing } from "./pages/Landing";
+import { NoAccess, Paused } from "./pages/Paused";
+import { SignIn } from "./pages/SignIn";
+import { Start } from "./pages/Start";
+import { Button, LoadProblem, Loading } from "./ui/kit";
+import { Logo, Pan } from "./ui/icons";
+
+const Owner = lazy(() => import("./owner/Owner").then((m) => ({ default: m.Owner })));
+
+export function useSignOut() {
+  const client = useQueryClient();
+  return async () => {
+    clearDrafts();
+    const { error } = await supabase.auth.signOut();
+    // Without internet the server cannot be told, but this device must still forget the account.
+    if (error) await supabase.auth.signOut({ scope: "local" });
+    client.clear();
+  };
+}
+
+function Blocked({ title, text, action, href, run }: { title: string; text: string; action: string; href?: string; run?: () => void }) {
+  return (
+    <div className="update" role="alertdialog" aria-modal="true" aria-label={title}>
+      <div><Pan level={0.8} /><h1>{title}</h1><p>{text}</p>{href ? <a className="btn" href={href}>{action}</a> : <Button onClick={run} autoFocus>{action}</Button>}</div>
+    </div>
+  );
+}
+
+export function App() {
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const signOut = useSignOut();
+  const updateNeeded = useUpdateNeeded();
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  // Someone's time ran out, or their access changed, while they were working: ask again who they are.
+  useEffect(() => onRefusal((key) => { if (key !== "err.update") client.invalidateQueries({ queryKey: ["me"] }); }), [client]);
+
+  const config = useQuery({ queryKey: ["config"], queryFn: () => call<Config>("public_config"), staleTime: 300_000 });
+  const uid = session?.user.id;
+  const me = useQuery({ queryKey: ["me", uid], queryFn: () => call<Me>("me"), enabled: !!uid });
+  const gone = me.error instanceof AppError && me.error.key === "err.signin";
+  useEffect(() => { if (gone) void signOut(); }, [gone]); // eslint-disable-line
+
+  if (apkVersion !== null && config.data && config.data.min_apk > apkVersion)
+    return <Blocked title={t("apk_title")} text={t("apk_text")} action={t("apk_get")} href={config.data.apk_url} />;
+  if (updateNeeded)
+    return <Blocked title={t("update_title")} text={t("update_text")} action={t("update_now")} run={() => location.reload()} />;
+
+  if (session === undefined || (uid && !me.data)) {
+    if (me.error && !gone) return <div className="gate"><header className="land-top"><Logo /></header><div className="gate-box"><LoadProblem error={me.error} retry={me.refetch} /><Button look="quiet" onClick={signOut}>{t("signout")}</Button></div></div>;
+    return <div className="gate"><header className="land-top"><Logo /></header><div className="gate-box"><Loading /></div></div>;
+  }
+  if (!uid || !me.data)
+    return (
+      <Routes>
+        <Route path="/" element={<Landing config={config.data} />} />
+        <Route path="/signin" element={<SignIn key="team" />} />
+        <Route path="/admin/*" element={<SignIn key="owner" owner />} />
+        <Route path="/start" element={<Start />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    );
+  const who = me.data;
+  if (who.kind === "admin")
+    return <Suspense fallback={<Loading />}><Routes><Route path="/admin/*" element={<Owner me={who} />} /><Route path="*" element={<Navigate to="/admin" replace />} /></Routes></Suspense>;
+  if (who.kind === "none") return <NoAccess />;
+  if (who.company.status !== "active") return <Paused me={who} />;
+  const manager = who.member.role === "manager";
+  return <Kitchen notice={who.config.notice} unread={who.unread} workspace={{ company: who.company, perms: manager ? FULL : who.member.perms, manager, support: false, base: "", myId: who.member.id, myName: who.member.full_name }} />;
+}

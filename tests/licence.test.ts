@@ -108,9 +108,9 @@ describe("update gate", () => {
   it("refuses an old build once a newer one is required", async () => {
     // Checked inside a rolled-back transaction so tests running alongside are not locked out.
     const co = await makeCompany(admin.c);
-    const uid = (await co.chef.auth.getUser()).data.user!.id;
+    const claims = Buffer.from((await co.chef.auth.getSession()).data.session!.access_token.split(".")[1], "base64url").toString();
     const call = (build: string) => sql(`begin; update app.config set min_build = 50;
-      select set_config('request.headers', '{"x-app-build":"${build}"}', true), set_config('request.jwt.claims', '{"sub":"${uid}"}', true);
+      select set_config('request.headers', '{"x-app-build":"${build}"}', true), set_config('request.jwt.claims', '${claims}', true);
       set local role authenticated; select public.list_items('${co.id}'); rollback;`);
     expect(() => call("49")).toThrow(/err\.update/);
     expect(() => call("")).toThrow(/err\.update/);
