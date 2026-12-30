@@ -7,7 +7,7 @@ import { Button, Choice, Combo, Confirm, DateField, Dialog, Empty, NumberField, 
 import { Day, Row, groupBy } from "./shared";
 
 export function Received() {
-  const { t, qty, money } = useI18n();
+  const { t, qty, money, comma } = useI18n();
   const { perms, manager, company } = useWorkspace();
   const [range, setRange] = useState(() => rangeOf("7"));
   const [open, setOpen] = useState<Receipt | "new" | null>(null);
@@ -24,7 +24,7 @@ export function Received() {
               <ul className="rows">
                 {day.map((r) => <Row key={r.id} onOpen={manager ? () => setOpen(r) : undefined} main={<bdi>{r.item}</bdi>} side={qty(r.qty, r.unit)}
                   note={<>{t("by", { name: r.by })}{r.note && <><br />{r.note}</>}</>}
-                  sideNote={r.total !== undefined && <><bdi>{cash(r.total)}</bdi>{r.unit_cost !== undefined && <>, <bdi>{cash(r.unit_cost, true)}{t(r.unit === "kg" ? "per_kg" : "per_piece")}</bdi></>}</>} />)}
+                  sideNote={r.total !== undefined && <><bdi>{cash(r.total)}</bdi>{r.unit_cost !== undefined && <>{comma}<bdi>{cash(r.unit_cost, true)}{t(r.unit === "kg" ? "per_kg" : "per_piece")}</bdi></>}</>} />)}
               </ul>
             </Day>
           ))}
@@ -64,7 +64,7 @@ function ReceiptForm({ old, onClose }: { old: Receipt | null; onClose: () => voi
     const values = { p_qty: qty, p_total: total, p_on: f.on, p_note: f.note };
     if (old) await send("update_receipt", { p_id: old.id, p_item: known?.id ?? null, ...values });
     else await send("add_receipt", { p_item: f.item, p_unit: known?.unit ?? f.unit, ...values });
-    toast(`${t("saved")}: ${known?.name ?? f.item.trim()}, ${amount(qty ?? 0, known?.unit ?? f.unit)}`);
+    toast(`${t("saved")}: ${known?.name ?? f.item.trim()}${i.comma}${amount(qty ?? 0, known?.unit ?? f.unit)}`);
     if (!old) clearDraft();
   });
   const save = async () => { const stay = again.current; again.current = false; if (await job.go()) { if (stay) change({ on: f.on }); else onClose(); } };

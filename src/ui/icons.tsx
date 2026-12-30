@@ -18,7 +18,7 @@ const paths = {
 export type IconName = keyof typeof paths;
 const FLIP = new Set<IconName>(["back", "signout"]);
 export const Icon = ({ name }: { name: IconName }) => (
-  <svg className={FLIP.has(name) ? "icon flip" : "icon"} viewBox="0 0 24 24" aria-hidden><path d={paths[name]} /></svg>
+  <svg className={FLIP.has(name) ? "icon flip" : name === "more" ? "icon dots" : "icon"} viewBox="0 0 24 24" aria-hidden><path d={paths[name]} /></svg>
 );
 /** The mark: a gastronorm pan, the steel tray every canteen measures its food in. */
 export const Logo = () => (

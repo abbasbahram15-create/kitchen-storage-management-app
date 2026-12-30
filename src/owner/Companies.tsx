@@ -21,7 +21,7 @@ export function Length({ days, onChange }: { days: string; onChange: (d: string)
 }
 
 export function Companies() {
-  const { t, days, dayOf, when, number } = useI18n();
+  const { t, days, dayOf, when, number, comma } = useI18n();
   const list = useCompanies();
   const [find, setFind] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export function Companies() {
                         <div>
                           <h3><bdi>{c.name}</bdi><span className={`tag tag-${c.status === "active" ? (soon ? "low" : "ok") : "out"}`}>{t(`st_${c.status}`)}</span></h3>
                           <p>{t("ends_on", { date: dayOf(c.expires_at), days: days(left) })}</p>
-                          <p><span className="code" style={{ fontSize: "inherit", fontWeight: 400 }}>{c.slug}</span>, <bdi>{c.manager}</bdi>, {t("users_n", { n: number(c.users) })}{c.last_seen_at && <>, {t("last_seen", { when: when(c.last_seen_at) })}</>}</p>
+                          <p><span className="code" style={{ fontSize: "inherit", fontWeight: 400 }}>{c.slug}</span>{comma}<bdi>{c.manager}</bdi>{comma}{t("users_n", { n: number(c.users) })}{c.last_seen_at && <>{comma}{t("last_seen", { when: when(c.last_seen_at) })}</>}</p>
                           {c.note && <p>{c.note}</p>}
                         </div>
                         <div className="actions"><Button onClick={() => setOpen(c.id)}>{t("manage")}</Button><Link className="btn btn-main" to={`/admin/company/${c.id}`}>{t("open_company")}</Link></div>

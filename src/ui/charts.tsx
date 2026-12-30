@@ -29,11 +29,11 @@ const bar = (x: number, y: number, w: number, h: number, r = 4) => {
 };
 
 /** A chart's frame: title, legend and the same numbers as a table. */
-export function Figure({ title, legend, head, rows, children }: { title: string; legend?: string[]; head: string[]; rows: (string | number)[][]; children: ReactNode }) {
+export function Figure({ title, legend, head, rows, tall, children }: { title: string; tall?: boolean; legend?: string[]; head: string[]; rows: (string | number)[][]; children: ReactNode }) {
   const { t } = useI18n();
   const [table, setTable] = useState(false);
   return (
-    <section className="figure">
+    <section className={tall ? "figure tall" : "figure"}>
       <header>
         <h3>{title}</h3>
         <button type="button" className="icon-btn" aria-pressed={table} aria-label={t(table ? "see_chart" : "see_table")} title={t(table ? "see_chart" : "see_table")} onClick={() => setTable(!table)}><Icon name={table ? "overview" : "table"} /></button>
@@ -49,11 +49,11 @@ export function Figure({ title, legend, head, rows, children }: { title: string;
 
 /** Columns over time, side by side or stacked. Time runs with the reading direction. */
 export function Columns({ labels, series, stacked, format, tick, title }: { labels: { short: string; long: string }[]; series: Series[]; stacked?: boolean; format: (n: number) => string; tick: (n: number) => string; title: string }) {
-  const { dir, t } = useI18n();
+  const { dir, lang, t } = useI18n();
   const [ref, w] = useWidth();
   const [on, setOn] = useState<number | null>(null);
   const tip = useId();
-  const H = 220, B = 26, T = 10, axis = 52;
+  const H = 220, B = 26, T = 10, axis = lang === "ar" ? 62 : 48;
   const n = labels.length;
   const totals = labels.map((_, k) => stacked ? series.reduce((s, x) => s + x.values[k], 0) : Math.max(...series.map((x) => x.values[k])));
   const top = niceTop(Math.max(...totals));
@@ -74,7 +74,7 @@ export function Columns({ labels, series, stacked, format, tick, title }: { labe
           onKeyDown={(e) => { const d = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[e.key]; if (d) { e.preventDefault(); setOn((o) => Math.max(0, Math.min(n - 1, o === null ? 0 : o + d))); } }}>
           {[0, 0.5, 1].map((f) => (
             <g key={f}><line className="grid" x1={rtl ? 0 : axis} x2={rtl ? plot : w} y1={y(top * f)} y2={y(top * f)} />
-              <text className="tick" direction="ltr" x={rtl ? plot + 8 : axis - 8} y={y(top * f) + 4} textAnchor={rtl ? "start" : "end"}>{tick(top * f)}</text></g>
+              <text className="tick" direction={dir} x={rtl ? w : axis - 8} y={y(top * f) + 4} textAnchor={rtl ? "start" : "end"}>{tick(top * f)}</text></g>
           ))}
           {on !== null && <rect className="hover" x={slotX(on)} y={T} width={slot} height={H - B - T} />}
           {labels.map((l, k) => {

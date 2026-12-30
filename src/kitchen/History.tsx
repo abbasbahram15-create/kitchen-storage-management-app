@@ -16,8 +16,8 @@ export function History() {
 
   const show = (key: string, v: unknown): string => {
     if (v === null || v === undefined || v === "") return "–";
-    if (key === "contractors" && Array.isArray(v)) return v.map((c) => `${c.name} ${i.number(c.workers)}`).join(", ") || t("no_contractors");
-    if (key === "perms" && typeof v === "object") return Object.entries(v).filter(([, x]) => x).map(([k, x]) => `${t(k === "reports" ? "overview" : k === "prices" ? "perm_prices" : (k as "received"))}${x === 2 ? ` (${t("perm_add")})` : ""}`).join(", ") || t("perm_none");
+    if (key === "contractors" && Array.isArray(v)) return v.map((c) => `${c.name} ${i.number(c.workers)}`).join(i.comma) || t("no_contractors");
+    if (key === "perms" && typeof v === "object") return Object.entries(v).filter(([, x]) => x).map(([k, x]) => `${t(k === "reports" ? "overview" : k === "prices" ? "perm_prices" : (k as "received"))}${x === 2 ? ` (${t("perm_add")})` : ""}`).join(i.comma) || t("perm_none");
     if (typeof v === "boolean") return t(v ? "yes" : "no");
     if (key === "date") return i.date(String(v));
     if (key === "expires_at") return i.dayOf(String(v));
@@ -39,7 +39,7 @@ export function History() {
       <li key={h.id}>
         <header><span><b><bdi>{h.by_name}</bdi></b>{h.by_support && <span className="soft"> ({t("support")})</span>} {i.has(action) ? t(action) : h.action}</span><time dateTime={h.at}>{when(h.at)}</time></header>
         <div className="changes">
-          {about.length > 0 && <span>{about.map((k) => show(k, h.after![k])).join(", ")}</span>}
+          {about.length > 0 && <span>{about.map((k) => show(k, h.after![k])).join(i.comma)}</span>}
           {changed.map((k) => <span key={k}>{label(k)}: {both ? <><del>{show(k, h.before![k])}</del> <ins>{show(k, h.after![k])}</ins></> : <ins>{show(k, (h.after ?? h.before)![k])}</ins>}</span>)}
         </div>
       </li>

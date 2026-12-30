@@ -7,7 +7,7 @@ import { Button, Combo, Confirm, DateField, Dialog, Empty, IconButton, MealChoic
 import { Day, Row, groupBy } from "./shared";
 
 export function Customers() {
-  const { t, number } = useI18n();
+  const { t, number, comma } = useI18n();
   const { perms, manager } = useWorkspace();
   const [range, setRange] = useState(() => rangeOf("7"));
   const [open, setOpen] = useState<Headcount | "new" | null>(null);
@@ -21,7 +21,7 @@ export function Customers() {
             <Day key={date} date={date} side={t("people_total", { n: number(day.reduce((s, h) => s + people(h), 0)) })}>
               <ul className="rows">
                 {day.map((h) => <Row key={h.id} onOpen={manager ? () => setOpen(h) : undefined} main={t(h.meal)} side={number(people(h))}
-                  note={<>{t("customers_n")} {number(h.customers)}, {t("employees")} {number(h.employees)}{h.contractors.map((c) => <span key={c.name}>, <bdi>{c.name}</bdi> {number(c.workers)}</span>)}</>} sideNote={t("by", { name: h.by })} />)}
+                  note={<>{t("customers_n")} {number(h.customers)}{comma}{t("employees")} {number(h.employees)}{h.contractors.map((c) => <span key={c.name}>{comma}<bdi>{c.name}</bdi> {number(c.workers)}</span>)}</>} sideNote={t("by", { name: h.by })} />)}
               </ul>
             </Day>
           ))}

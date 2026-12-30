@@ -1,0 +1,183 @@
+// Walks through the built app as the owner, a manager, a storage keeper and a chef.
+// Needs: the local database (npx supabase start) and a build made for it (npm run build).
+import assert from "node:assert/strict";
+import { mkdir, readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { PASS, day, makeAdmin, makeCode, makeCompany, rpc, sql, unique } from "../tests/helpers.ts";
+import { serve } from "./server.mjs";
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
+const shots = new URL("./shots/", import.meta.url).pathname;
+await mkdir(shots, { recursive: true });
+const app = await serve(new URL("../dist", import.meta.url).pathname);
+const browser = await chromium.launch();
+const problems = [];
+
+async function person(name, { lang = "en", phone = false } = {}) {
+  const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 820 }, hasTouch: phone, locale: lang === "ar" ? "ar-IQ" : "en-GB", acceptDownloads: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && problems.push(`${name}: ${m.text()}`));
+  page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
+  await page.goto(app.url);
+  return page;
+}
+const click = (p, name, exact = true) => p.getByRole("button", { name, exact }).last().click(); // "Close" is also the corner cross
+const fill = (p, label, v) => p.getByLabel(label, { exact: true }).fill(v);
+const tab = (p, name) => p.getByRole("link", { name }).locator("visible=true").first().click();
+const toast = (p, text) => p.locator(".toast", { hasText: text }).waitFor();
+const shot = async (p, name) => { await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(250); await p.screenshot({ path: `${shots}${name}.png` }); };
+async function signIn(p, slug, user, pass = PASS) {
+  await p.goto(`${app.url}/signin`);
+  await fill(p, "Company ID", slug); await fill(p, "Username", user); await fill(p, "Password", pass);
+  await click(p, "Sign in");
+}
+/** Nothing may stick out sideways at phone width. */
+const fits = async (p, where) => { const [w, c] = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]); if (w > c) problems.push(`${where}: page is ${w - c}px too wide: ${await p.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 4).map((e) => (e.className || e.tagName) + ' ' + (e.type ?? '') + JSON.stringify(e.getBoundingClientRect())).join(', '))}`); };
+
+const parts = {
+  async "buying, from the first page to the kitchen"() {
+    const admin = await makeAdmin();
+    const owner = await person("owner");
+    await owner.getByText("$100", { exact: false }).first().waitFor();
+    assert.ok(await owner.getByText("$1,000").first().isVisible());
+    await shot(owner, "land-pc");
+    await owner.getByRole("link", { name: "Owner sign in" }).click();
+    await fill(owner, "Email", admin.email); await fill(owner, "Password", PASS); await click(owner, "Sign in");
+    await tab(owner, "Codes"); await click(owner, "Make codes");
+    await fill(owner, "How many codes", "3"); await owner.getByLabel("Who is it for (optional)").fill("Baghdad Steel");
+    await owner.locator("dialog").getByRole("button", { name: "Make codes" }).click();
+    const code = await owner.locator(".secret .code").first().innerText();
+    assert.match(code, /^([2-9A-Z]{4}-){3}[2-9A-Z]{4}$/);
+    await shot(owner, "owner-codes"); await click(owner, "Close");
+    await owner.locator(".row, .customer").first().waitFor();
+
+    const boss = await person("manager");
+    await boss.getByRole("link", { name: "Enter your code" }).click();
+    await fill(boss, "Code", "WRONG-CODE"); await click(boss, "Continue"); await boss.getByRole("alert").waitFor();
+    await fill(boss, "Code", code); await click(boss, "Continue");
+    await boss.getByText("30 days").waitFor();
+    const slug = unique("steel");
+    await fill(boss, "Company name", "Baghdad Steel"); assert.equal(await boss.getByLabel("Company ID").inputValue(), "baghdad-steel");
+    await fill(boss, "Company ID", slug); await fill(boss, "Your name", "Sara"); await fill(boss, "Username", "sara"); await fill(boss, "Password", PASS);
+    await shot(boss, "start-pc"); await click(boss, "Open account");
+    await boss.getByRole("heading", { name: "Overview" }).waitFor();
+
+    const made = {};
+    await tab(boss, "Users");
+    for (const [role, name] of [["Storage keeper", "omar"], ["Chef", "ali"]]) {
+      await click(boss, "Add user"); const d = boss.locator("dialog");
+      await d.getByLabel("Name", { exact: true }).fill(name); await d.getByRole("radio", { name: role }).check(); await d.getByLabel("Username", { exact: true }).fill(name);
+      made[name] = await d.getByLabel("Password", { exact: true }).inputValue();
+      await d.getByRole("button", { name: "Add user" }).click(); await boss.getByText(`${name} can sign in now`).waitFor(); await click(boss, "Close");
+      await boss.locator("dialog").waitFor({ state: "detached" });
+    }
+    await shot(boss, "users-pc");
+
+    const omar = await person("storage", { phone: true });
+    await signIn(omar, slug, "omar", made.omar);
+    await omar.getByRole("heading", { name: "Received" }).waitFor();
+    await click(omar, "Add delivery");
+    await omar.getByRole("combobox", { name: "Item" }).fill("Basmati rice"); await fill(omar, "Amount", "40");
+    await fill(omar, "Price per kg", "1.25"); assert.equal(await omar.getByLabel("Total cost").inputValue(), "50");
+    await shot(omar, "receipt-phone");
+    await fill(omar, "Total cost", "60"); assert.equal(await omar.getByLabel("Price per kg").inputValue(), "1.5");
+    await click(omar, "Save and add another"); await toast(omar, "Basmati rice");
+    await omar.getByRole("combobox", { name: "Item" }).fill("Eggs"); await omar.getByRole("radio", { name: "Pieces" }).check();
+    await fill(omar, "Amount", "٣٠"); await fill(omar, "Total cost", "6"); await click(omar, "Save");
+    await toast(omar, "Eggs"); await omar.locator(".row-side", { hasText: "30 pcs" }).waitFor(); await fits(omar, "received");
+    assert.equal(await omar.getByRole("link", { name: "Used" }).count(), 0);
+
+    const ali = await person("chef", { phone: true });
+    await signIn(ali, slug, "ali", made.ali);
+    await ali.getByRole("heading", { name: "Used" }).waitFor();
+    await click(ali, "Add food cooked"); await fill(ali, "What was cooked", "Biryani"); await ali.getByRole("radio", { name: "Lunch" }).check();
+    await ali.getByRole("combobox", { name: "Item" }).fill("bas"); await ali.getByRole("option", { name: /Basmati rice/ }).click();
+    await fill(ali, "Amount", "41"); await ali.getByText("Only 40 kg left").waitFor(); await shot(ali, "cook-over-phone");
+    await click(ali, "Save"); await ali.getByRole("alert").filter({ hasText: "Not enough Basmati rice. It is 1 kg short." }).waitFor();
+    await fill(ali, "Amount", "34"); await click(ali, "Save"); await toast(ali, "Biryani");
+    assert.doesNotMatch(await ali.locator("main").innerText(), /\$|IQD|Cost/);
+    await ali.goto(`${app.url}/received`); await ali.getByRole("heading", { name: "Used" }).waitFor();
+    await tab(ali, "Customers"); await click(ali, "Add who ate"); await ali.getByRole("radio", { name: "Lunch" }).check();
+    await ali.getByLabel("Customers", { exact: true }).fill("40"); await fill(ali, "Employees", "12"); await click(ali, "Add a contractor");
+    await ali.getByRole("combobox", { name: "Contractor name" }).fill("Al Noor"); await fill(ali, "Workers", "25"); await ali.locator(".sum", { hasText: "77" }).waitFor();
+    await shot(ali, "people-phone"); await click(ali, "Save"); await ali.getByText("77 people ate").waitFor();
+    await tab(ali, "Available"); await ali.getByText("6 kg").first().waitFor(); await ali.locator(".tag-low").waitFor(); await fits(ali, "available"); await shot(ali, "available-phone");
+
+    // The manager fixes the chef's entry; it is written down.
+    await tab(boss, "Used"); await boss.getByRole("button", { name: /Basmati rice/ }).click();
+    await fill(boss, "Amount", "30"); await click(boss, "Save"); await toast(boss, "Saved"); await boss.locator(".row-side", { hasText: "30 kg" }).waitFor();
+    await tab(boss, "History"); await boss.getByText("edited an item used").waitFor(); await shot(boss, "history-pc");
+    // Help reaches the owner, who can open the company.
+    await tab(ali, "Help"); await fill(ali, "Message", "How do I fix a mistake?"); await click(ali, "Send"); await ali.locator(".chat .mine").waitFor();
+    await tab(owner, "Messages"); await owner.getByRole("button", { name: /^ali.*How do I/ }).first().click(); await fill(owner, "Message", "Ask Sara to edit it."); await click(owner, "Send"); await owner.locator(".chat .mine").waitFor(); await shot(owner, "owner-messages");
+    await owner.getByRole("link", { name: "Open" }).click(); await owner.getByText("You are inside Baghdad Steel as support").waitFor(); await owner.getByRole("heading", { name: "Overview" }).waitFor(); await shot(owner, "support-pc");
+    await click(owner, "Leave"); await owner.getByRole("heading", { name: "Companies" }).waitFor(); await shot(owner, "owner-companies");
+    await owner.getByRole("button", { name: "Manage" }).first().waitFor();
+    await ali.reload(); await ali.getByText("Ask Sara to edit it.").waitFor();
+  },
+
+  async "a month of data: charts, Excel, Arabic"() {
+    const admin = await makeAdmin();
+    const co = await makeCompany(admin.c);
+    await rpc(co.manager, "update_company", { p_company: co.id, p_name: "مطبخ شركة الرافدين", p_currency: "USD" });
+    const goods = [["أرز بسمتي", 60, 1.4, "kg"], ["دجاج", 45, 2.9, "kg"], ["لحم غنم", 20, 9.5, "kg"], ["طماطم", 30, 0.8, "kg"], ["زيت طبخ", 24, 1.9, "piece"], ["بيض", 180, 0.12, "piece"], ["بصل", 25, 0.5, "kg"]];
+    for (let w = 4; w >= 0; w--) await Promise.all(goods.map(([n, q, c, u], k) => co.receive(n, q, +(q * c * (1 + (k + w) % 3 * 0.05)).toFixed(2), day(-w * 7 - 1), u)));
+    const items = await co.items(); const id = (n) => items.find((i) => i.name === n).id;
+    const jobs = [];
+    for (let d = 34; d >= 0; d--) for (const [meal, dish, lines] of [["breakfast", "بيض مقلي", [["بيض", 22], ["زيت طبخ", 1]]], ["lunch", d % 2 ? "برياني دجاج" : "تبسي لحم", d % 2 ? [["أرز بسمتي", 6], ["دجاج", 8.5]] : [["لحم غنم", 2.6], ["طماطم", 5]]], ["dinner", "مرق طماطم", [["طماطم", 1.2], ["بصل", 2.1], ["زيت طبخ", 1]]]]) {
+      if (d % 7 === 5) continue;
+      jobs.push(() => rpc(co.chef, "add_usage", { p_company: co.id, p_dish: dish, p_meal: meal, p_on: day(-d), p_lines: lines.map(([n, qty]) => ({ item: id(n), qty })) }).catch((e) => { if (e.key !== "err.stock") throw e; }));
+      jobs.push(() => rpc(co.chef, "add_headcount", { p_company: co.id, p_on: day(-d), p_meal: meal, p_customers: 18 + (d * 7) % 13, p_employees: 25 + d % 5, p_contractors: meal === "lunch" ? [{ name: "شركة النور", workers: 12 + d % 6 }, { name: "Delta Works", workers: 7 }] : [] }));
+    }
+    for (const j of jobs) await j();
+    const boss = await person("manager ar", { lang: "ar" });
+    assert.equal(await boss.evaluate(() => document.documentElement.dir), "rtl"); await shot(boss, "land-pc-ar");
+    await boss.evaluate((s) => localStorage.setItem("company", s), co.slug); await boss.goto(`${app.url}/signin`);
+    await boss.getByLabel("اسم المستخدم").fill("boss"); await boss.getByLabel("كلمة المرور", { exact: true }).fill(PASS); await click(boss, "تسجيل الدخول");
+    await boss.locator(".chart svg").first().waitFor(); await boss.screenshot({ path: `${shots}overview-pc-ar.png`, fullPage: true });
+    await boss.locator(".chart svg").first().hover({ position: { x: 400, y: 100 } }); await boss.locator(".tip").waitFor(); await shot(boss, "overview-tip-ar");
+    const [file] = await Promise.all([boss.waitForEvent("download"), click(boss, "تصدير إلى إكسل")]);
+    await file.saveAs(`${shots}export.xlsx`); assert.match(file.suggestedFilename(), /^AxialKitchen-.*\.xlsx$/);
+    const names = execFileSync("unzip", ["-p", `${shots}export.xlsx`, "xl/workbook.xml"], { encoding: "utf8" });
+    for (const n of ["الملخص", "الوارد", "المستهلك", "المتوفر", "الآكلون"]) assert.ok(names.includes(n), `${n} missing from Excel`);
+    for (const [name, word] of [["received", "الوارد"], ["used", "المستهلك"], ["available", "المتوفر"], ["customers", "الآكلون"], ["users", "المستخدمون"], ["settings", "الإعدادات"]]) { await tab(boss, word); await boss.getByRole("heading", { name: word, level: 1 }).waitFor(); await boss.locator(".loading").waitFor({ state: "detached" }); await shot(boss, `${name}-pc-ar`); }
+    const phone = await person("manager phone", { phone: true }); await signIn(phone, co.slug, "boss"); await phone.locator(".chart svg").first().waitFor(); await fits(phone, "overview");
+    await phone.screenshot({ path: `${shots}overview-phone.png`, fullPage: true }); await phone.getByRole("button", { name: "Show as table" }).first().click(); await fits(phone, "overview table");
+    await phone.getByRole("combobox", { name: "Period" }).selectOption("7"); await phone.setViewportSize({ width: 340, height: 700 });
+    for (const w of ["Received", "Used", "Available"]) { await tab(phone, w); await phone.getByRole("heading", { name: w, level: 1 }).waitFor(); await phone.locator(".loading").waitFor({ state: "detached" }); await fits(phone, `${w} at 340px`); await shot(phone, `${w.toLowerCase()}-phone`); }
+    await click(phone, "More"); await shot(phone, "more-phone"); await phone.locator("dialog").getByRole("link", { name: "Customers" }).click(); await phone.getByRole("heading", { name: "Customers" }).waitFor(); await fits(phone, "customers at 340px");
+  },
+
+  async "a new version, and a subscription that ends"() {
+    const admin = await makeAdmin(); const co = await makeCompany(admin.c); await co.receive("Rice", 10, 10);
+    const chef = await person("chef update", { phone: true }); await signIn(chef, co.slug, "chef"); await click(chef, "Add food cooked"); await fill(chef, "What was cooked", "Half typed stew");
+    const boss = await person("manager ended"); await signIn(boss, co.slug, "boss"); await boss.getByRole("heading", { name: "Overview" }).waitFor();
+    sql(`update app.companies set expires_at = now() - interval '1 second' where id = '${co.id}'`);
+    await tab(boss, "Received"); await boss.getByRole("heading", { name: "Your subscription has ended" }).waitFor(); await shot(boss, "ended-pc");
+    const code = await makeCode(admin.c, 365); await click(boss, "Renew with a code"); await fill(boss, "Code", code); await click(boss, "Renew"); await toast(boss, "Renewed until");
+    await tab(boss, "Available"); await boss.getByText("10 kg").first().waitFor();
+    // A newer version is published: this person must update, and keeps what they typed.
+    const old = JSON.parse(await readFile(new URL("../dist/version.json", import.meta.url), "utf8")).build;
+    const mine = await chef.context().newPage(); await mine.close();
+    await chef.route("**/version.json*", (r) => r.fulfill({ json: { build: old + 1 } }));
+    await chef.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await chef.getByRole("alertdialog").waitFor(); await shot(chef, "update-phone");
+    await chef.unroute("**/version.json*"); await click(chef, "Update now");
+    await click(chef, "Add food cooked"); assert.equal(await chef.getByLabel("What was cooked").inputValue(), "Half typed stew");
+  },
+};
+
+const only = process.argv.slice(2);
+const results = await Promise.all(Object.entries(parts).filter(([n]) => !only.length || only.some((o) => n.includes(o))).map(async ([name, run]) => {
+  const t = Date.now();
+  try { await run(); return `PASS  ${name} (${Math.round((Date.now() - t) / 1000)}s)`; } catch (e) {
+    process.exitCode = 1;
+    for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: `${shots}fail-${name.slice(0, 8)}-${browser.contexts().indexOf(c)}.png` }).catch(() => {});
+    return `FAIL  ${name}\n      ${String(e.stack).split("\n").slice(0, 14).join("\n      ")}`;
+  }
+}));
+console.log(results.join("\n"));
+if (problems.length) { process.exitCode = 1; console.log("Problems seen in the browser:\n" + [...new Set(problems)].map((p) => "  " + p).join("\n")); }
+await browser.close(); app.close();

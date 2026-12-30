@@ -13,7 +13,7 @@ export function HelpChat() {
   return <Chat query={query} mine={(m) => !m.from_support} send={(p_body) => call("help_send", { p_body })} />;
 }
 export function Chat({ query, mine, send, other }: { query: { data?: HelpMessage[]; error: unknown; refetch: () => unknown }; mine: (m: HelpMessage) => boolean; send: (body: string) => Promise<unknown>; other?: string }) {
-  const { t, when } = useI18n();
+  const { t, when, comma } = useI18n();
   const [body, setBody] = useState("");
   const end = useRef<HTMLUListElement>(null);
   const job = useJob(() => send(body), () => setBody(""));
@@ -22,7 +22,7 @@ export function Chat({ query, mine, send, other }: { query: { data?: HelpMessage
   return (
     <>
       <Show query={query}>
-        {(list) => list.length === 0 ? <p className="chat soft">{t("no_messages")}</p> : <ul className="chat" ref={end}>{list.map((m) => <li key={m.id} className={mine(m) ? "mine" : ""}><bdi>{m.body}</bdi><small>{mine(m) ? t("you") : other ?? t("support")}, {when(m.at)}</small></li>)}</ul>}
+        {(list) => list.length === 0 ? <p className="chat soft">{t("no_messages")}</p> : <ul className="chat" ref={end}>{list.map((m) => <li key={m.id} className={mine(m) ? "mine" : ""}><bdi>{m.body}</bdi><small>{mine(m) ? t("you") : other ?? t("support")}{comma}{when(m.at)}</small></li>)}</ul>}
       </Show>
       <form className="chat-form" onSubmit={(e) => { e.preventDefault(); void job.go(); }}>
         <Field label={t("message")}>{(id) => <textarea id={id} value={body} maxLength={2000} onChange={(e) => setBody(e.target.value)} />}</Field>

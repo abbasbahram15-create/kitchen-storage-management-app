@@ -22,7 +22,7 @@ function byWeek(days: Day[]): Day[] {
 
 export function Overview() {
   const i = useI18n();
-  const { t, number, qty, money, moneyShort, date, dateShort } = i;
+  const { t, number, qty, money, short, date, dateShort } = i;
   const { company, base, perms } = useWorkspace();
   const send = useSend();
   const toast = useToast();
@@ -30,7 +30,6 @@ export function Overview() {
   const query = useList<Report>("report", { p_from: range.from, p_to: range.to });
   const items = useList<Item[]>("list_items", {}, perms.available > 0).data ?? [];
   const cash = (n: number) => money(n, company.currency);
-  const short = (n: number) => moneyShort(n, company.currency);
   const job = useJob(async () => {
     const { workbook } = await import("../lib/excel");
     await saveFile(`AxialKitchen-${company.slug}-${range.from}-${range.to}.xlsx`, await workbook(i, company, perms, range, send));
@@ -64,16 +63,16 @@ export function Overview() {
               {nothing ? <div className="panel"><Empty title={t("overview_empty")} text={t("overview_empty_text")} /></div> : (
                 <div className="figures">
                   <div className="wide-figure">
-                    <Figure title={t(weekly ? "chart_money_week" : "chart_money")} legend={moneySeries.map((s) => s.label)} head={[t("date"), t("received"), t("used")]} rows={days.map((d, n) => [labels[n].long, cash(d.received), cash(d.used)])}>
+                    <Figure title={`${t(weekly ? "chart_money_week" : "chart_money")} (${company.currency})`} legend={moneySeries.map((s) => s.label)} head={[t("date"), t("received"), t("used")]} rows={days.map((d, n) => [labels[n].long, cash(d.received), cash(d.used)])}>
                       <Columns title={t(weekly ? "chart_money_week" : "chart_money")} labels={labels} series={moneySeries} format={cash} tick={short} />
                     </Figure>
                   </div>
                   <div className="wide-figure">
                     <Figure title={t(weekly ? "chart_people_week" : "chart_people")} legend={mealSeries.map((s) => s.label)} head={[t("date"), ...MEALS.map((m) => t(m)), t("total")]} rows={days.map((d, n) => [labels[n].long, number(d.breakfast), number(d.lunch), number(d.dinner), number(d.breakfast + d.lunch + d.dinner)])}>
-                      <Columns stacked title={t(weekly ? "chart_people_week" : "chart_people")} labels={labels} series={mealSeries} format={number} tick={(n) => number(n, 1)} />
+                      <Columns stacked title={t(weekly ? "chart_people_week" : "chart_people")} labels={labels} series={mealSeries} format={number} tick={short} />
                     </Figure>
                   </div>
-                  <Figure title={t("chart_items")} head={[t("item"), t("amount"), t("cost")]} rows={r.top_items.map((x) => [x.item, qty(x.qty, x.unit), cash(x.cost)])}>
+                  <Figure tall title={t("chart_items")} head={[t("item"), t("amount"), t("cost")]} rows={r.top_items.map((x) => [x.item, qty(x.qty, x.unit), cash(x.cost)])}>
                     {r.top_items.length ? <Bars rows={r.top_items.map((x) => ({ label: x.item, value: x.cost, text: cash(x.cost), detail: qty(x.qty, x.unit) }))} /> : <p className="soft">{t("used_empty")}</p>}
                   </Figure>
                   <Figure title={t("chart_who")} head={[t("chart_who"), t("people")]} rows={[...who.map((w) => [w.label, number(w.value)]), ...r.contractors.map((c) => [c.name, number(c.workers)])]}>

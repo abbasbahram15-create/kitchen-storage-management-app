@@ -7,7 +7,7 @@ import { Button, Combo, Confirm, DateField, Dialog, Empty, IconButton, MealChoic
 import { Day, Row, groupBy } from "./shared";
 
 export function Used() {
-  const { t, qty, money } = useI18n();
+  const { t, qty, money, comma } = useI18n();
   const { perms, manager, company } = useWorkspace();
   const [range, setRange] = useState(() => rangeOf("7"));
   const [open, setOpen] = useState<Usage | "new" | null>(null);
@@ -23,7 +23,7 @@ export function Used() {
               {groupBy(day, (r) => `${r.dish_id}|${r.dish}|${r.meal}`).map(([key, lines]) => (
                 <section className="dish" key={key}>
                   <header><h3><bdi>{lines[0].dish}</bdi><small>{t(lines[0].meal)}. {t("by", { name: lines[0].by })}</small></h3><strong className="num">{cost(lines)}</strong></header>
-                  <ul className="rows">{lines.map((u) => <Row key={u.id} onOpen={manager ? () => setOpen(u) : undefined} main={<bdi>{u.item}</bdi>} side={<>{qty(u.qty, u.unit)}{u.cost !== undefined && <span className="soft">, <bdi>{money(u.cost, company.currency)}</bdi></span>}</>} />)}</ul>
+                  <ul className="rows">{lines.map((u) => <Row key={u.id} onOpen={manager ? () => setOpen(u) : undefined} main={<bdi>{u.item}</bdi>} side={<>{qty(u.qty, u.unit)}{u.cost !== undefined && <span className="soft">{comma}<bdi>{money(u.cost, company.currency)}</bdi></span>}</>} />)}</ul>
                 </section>
               ))}
             </Day>

@@ -8,7 +8,7 @@ import { FULL } from "../lib/workspace";
 import { useSignOut } from "../App";
 import { Kitchen } from "../kitchen/Kitchen";
 import { LanguageButton } from "../pages/Contacts";
-import { Button, OfflineBar, Problem, Show, TextField, useJob } from "../ui/kit";
+import { Button, Loading, OfflineBar, Problem, Show, TextField, useJob } from "../ui/kit";
 import { Icon, Logo, type IconName } from "../ui/icons";
 import { Codes } from "./Codes";
 import { Companies } from "./Companies";
@@ -61,7 +61,8 @@ function Support() {
     <Show query={companies}>
       {(all) => {
         const company = all.find((c) => c.id === id);
-        if (!company) return <Navigate to="/admin/companies" replace />;
+        // The list on hand may be older than this company, so wait for the fresh one before giving up.
+        if (!company) return companies.isFetching ? <div className="page"><Loading /></div> : <Navigate to="/admin/companies" replace />;
         return <Kitchen key={id} workspace={{ company, perms: FULL, manager: true, support: true, base: `/admin/company/${id}`, myId: null, myName: "" }} onLeave={leave} />;
       }}
     </Show>

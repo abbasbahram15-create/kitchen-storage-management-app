@@ -7,7 +7,7 @@ import { Empty, Show } from "../ui/kit";
 import { Chat } from "../kitchen/Help";
 
 export function Messages() {
-  const { t, when } = useI18n();
+  const { t, when, comma } = useI18n();
   const [open, setOpen] = useState<string | null>(null);
   const list = useQuery({ queryKey: ["admin_threads"], queryFn: () => call<Thread[]>("admin_threads"), refetchInterval: 20_000 });
   return (
@@ -22,7 +22,7 @@ export function Messages() {
               <ul className="rows">
                 {all.map((x) => (
                   <li key={x.member_id}><button type="button" className={`row${x.member_id === open ? " active" : ""}`} aria-current={x.member_id === open || undefined} onClick={() => setOpen(x.member_id)}>
-                    <span className="row-main"><bdi>{x.full_name}</bdi>, <bdi>{x.company}</bdi></span><span className="row-side">{x.unread > 0 && <span className="badge">{x.unread}</span>}</span><span className="row-note">{x.last_body.slice(0, 80)}</span><span className="row-note">{when(x.last_at)}</span>
+                    <span className="row-main"><bdi>{x.full_name}</bdi>{comma}<bdi>{x.company}</bdi></span><span className="row-side">{x.unread > 0 && <span className="badge">{x.unread}</span>}</span><span className="row-note">{x.last_body.slice(0, 80)}</span><span className="row-note">{when(x.last_at)}</span>
                   </button></li>
                 ))}
               </ul>

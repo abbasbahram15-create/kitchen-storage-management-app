@@ -20,8 +20,12 @@ let n = 0;
 export const unique = (p: string) => `${p}-${process.pid.toString(36)}${Date.now().toString(36).slice(-5)}${n++}`;
 
 export class Refused extends Error {
-  constructor(public key: string, public vars: Record<string, unknown>) {
+  key: string;
+  vars: Record<string, unknown>;
+  constructor(key: string, vars: Record<string, unknown>) {
     super(key + JSON.stringify(vars));
+    this.key = key;
+    this.vars = vars;
   }
 }
 

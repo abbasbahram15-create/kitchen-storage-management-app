@@ -9,7 +9,11 @@ const DAYS: Record<Lang, Partial<Record<Intl.LDMLPluralRule, string>>> = {
   ar: { zero: "أقل من يوم", one: "يوم واحد", two: "يومان", few: "{n} أيام", many: "{n} يوماً", other: "{n} يوم" },
 };
 
+/** Currencies people here write with an Arabic symbol. */
+const ARABIC = new Set(["IQD", "AED", "SAR", "QAR", "KWD", "BHD", "OMR", "JOD", "EGP", "LBP", "SYP"]);
+
 function build(lang: Lang) {
+  const ARABIC_SYMBOL = lang === "ar" ? ARABIC : new Set<string>();
   // Western digits in both languages, matching what people type and what Excel shows.
   const locale = lang === "ar" ? "ar-u-nu-latn-ca-gregory" : "en-GB";
   const rules = new Intl.PluralRules(lang);
@@ -26,14 +30,18 @@ function build(lang: Lang) {
     days: (n: number) => (DAYS[lang][rules.select(n)] ?? DAYS[lang].other!).replace("{n}", number(n)),
     /** 12.5 kg, 30 pcs */
     qty: (n: number, unit: string) => `${number(n)} ${t(unit === "piece" ? "piece" : "kg")}`,
-    /** Money, with extra decimals when the amount is a small price per unit. */
-    money: (n: number, currency: string, unitPrice = false) =>
-      new Intl.NumberFormat(locale, {
-        style: "currency", currency, currencyDisplay: "narrowSymbol",
-        ...(unitPrice && { minimumFractionDigits: 0, maximumFractionDigits: 3 }),
-      }).format(n),
-    moneyShort: (n: number, currency: string) =>
-      new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: "narrowSymbol", notation: "compact", maximumFractionDigits: 1, minimumFractionDigits: 0 }).format(n),
+    /** Joins short facts on one line. */
+    comma: lang === "ar" ? "، " : ", ",
+    /** Money, with a third decimal when the amount is a small price per unit. */
+    money: (n: number, currency: string, unitPrice = false) => {
+      const latin = !ARABIC_SYMBOL.has(currency);
+      const base = new Intl.NumberFormat(latin ? "en-US" : locale, { style: "currency", currency, currencyDisplay: "narrowSymbol" });
+      const f = unitPrice ? new Intl.NumberFormat(latin ? "en-US" : locale, { style: "currency", currency, currencyDisplay: "narrowSymbol", maximumFractionDigits: 3 }) : base;
+      // Dollar-style amounts read left to right even inside Arabic text.
+      return lang === "ar" && latin ? `\u2066${f.format(n)}\u2069` : f.format(n);
+    },
+    /** 1.2K, 3 مليون: for chart axes, where the title names the currency. */
+    short: (n: number) => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n),
     date: (iso: string) => day(iso, { day: "numeric", month: "short", year: "numeric" }),
     dateShort: (iso: string) => day(iso, { day: "numeric", month: "short" }),
     dateLong: (iso: string) => day(iso, { weekday: "long", day: "numeric", month: "long" }),
