@@ -36,3 +36,8 @@ Ready: dist/ is build ${build}.
 2. Check https://axialkitchen.netlify.app/version.json says ${build}.
 3. Then make everyone update, by running this in the live database:
    update app.config set min_build = ${build} where id;`);
+if (process.argv.includes("--apk")) {
+  const version = readFileSync("android/app/build.gradle", "utf8").match(/versionCode (\d+)/)[1];
+  console.log(`4. For the new Android app, also run:
+   update app.config set min_apk = ${version}, apk_url = 'https://axialkitchen.netlify.app/download/AxialKitchen.apk' where id;`);
+}

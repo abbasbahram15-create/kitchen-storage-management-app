@@ -37,4 +37,15 @@ npm run build && npm run e2e
 3. `npm run release` builds and checks the files. With `-- --apk` it also builds a new Android app: raise `versionCode` first.
 4. Deploy `dist/` to the Netlify project `axialkitchen`, then check that `/version.json` shows the new build number.
 5. Only then run the `update app.config set min_build = ...` line it printed. From that moment every older copy is refused until it updates. Doing this before step 4 locks everyone out.
-6. For a new APK also set `min_apk` to its versionCode.
+6. For a new APK also run the second line it printed (`min_apk` and `apk_url`). The first page offers the Android app only once `apk_url` is set.
+
+## First-time setup of the live system
+
+Done once, on the owner's own Supabase project (never on their other projects).
+
+1. Apply both migrations, then deploy the `account` function with JWT verification off. It needs no secrets of its own.
+2. In Authentication settings: turn off "Allow new users to sign up" and anonymous sign-ins, set the shortest password to 8, turn on authenticator apps (TOTP). Leave email confirmation as it is: customers never get emails.
+3. The owner makes their own login: Authentication, Users, "Add user", with "Auto confirm" on. They type the password themselves; never ask for it.
+4. Make that login the owner: `insert into app.platform_admins (id, name) select id, 'Owner' from auth.users where email = '<their email>';`
+5. Write `.env.production` (address and publishable key), create the Netlify project `axialkitchen`, then publish as above with `-- --apk`.
+6. The owner signs in at `/admin`, opens Settings and sets up the authenticator and the contact details.

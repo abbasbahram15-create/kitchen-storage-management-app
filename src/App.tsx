@@ -56,7 +56,7 @@ export function App() {
   const gone = me.error instanceof AppError && me.error.key === "err.signin";
   useEffect(() => { if (gone) void signOut(); }, [gone]); // eslint-disable-line
 
-  if (apkVersion !== null && config.data && config.data.min_apk > apkVersion)
+  if (apkVersion !== null && config.data && config.data.min_apk > apkVersion && config.data.apk_url)
     return <Blocked title={t("apk_title")} text={t("apk_text")} action={t("apk_get")} href={config.data.apk_url} />;
   if (updateNeeded)
     return <Blocked title={t("update_title")} text={t("update_text")} action={t("update_now")} run={() => location.reload()} />;

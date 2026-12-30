@@ -381,7 +381,9 @@ declare
   v_dish text := app.text_or_fail(p_dish, 120, 'dish');
   u app.usages;
   n app.usages;
+  o app.usages;
   i uuid;
+  v_items uuid[];
 begin
   perform app.check_meal(p_meal);
   perform app.check_date(p_on);
@@ -390,13 +392,23 @@ begin
   if u.id is null or not exists (select 1 from app.items where id = p_item and company_id = p_company) then
     perform app.fail('missing');
   end if;
-  perform 1 from app.items where id in (u.item_id, p_item) order by id for update;
+  -- Every item cooked into the same dish, as the Used tab shows it: same day, meal and name.
+  select array_agg(distinct x.item_id) || array[u.item_id, p_item] into v_items from app.usages x
+    where x.company_id = p_company and x.used_on = u.used_on and x.meal = u.meal and app.name_key(x.dish) = app.name_key(u.dish);
+  perform 1 from app.items where id = any(v_items) order by id for update;
   select * into u from app.usages where id = p_id for update;
   if u.id is null then perform app.fail('missing'); end if;
   update app.usages set item_id = p_item, dish = v_dish, meal = p_meal, qty = round(p_qty, 3), used_on = p_on
     where id = p_id returning * into n;
-  for i in select distinct x from unnest(array[u.item_id, n.item_id]) x loop perform app.settle(i); end loop;
   perform app.record(a, 'usage.edit', app.usage_json(u), app.usage_json(n));
+  if (u.dish, u.meal, u.used_on) is distinct from (n.dish, n.meal, n.used_on) then
+    for o in select * from app.usages x where x.company_id = p_company and x.id <> p_id and x.item_id = any(v_items)
+        and x.used_on = u.used_on and x.meal = u.meal and app.name_key(x.dish) = app.name_key(u.dish) for update loop
+      update app.usages set dish = v_dish, meal = p_meal, used_on = p_on where id = o.id returning * into n;
+      perform app.record(a, 'usage.edit', app.usage_json(o), app.usage_json(n));
+    end loop;
+  end if;
+  for i in select distinct x from unnest(v_items) x order by x loop perform app.settle(i); end loop;
 end $$;
 
 create function public.delete_usage(p_company uuid, p_id uuid) returns void
@@ -533,7 +545,9 @@ create function public.list_contractors(p_company uuid) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform app.guard(p_company, 'customers');
-  return (select coalesce(jsonb_agg(name order by name), '[]') from app.contractors where company_id = p_company);
+  -- Only names some entry still uses, so a corrected typo stops being offered.
+  return (select coalesce(jsonb_agg(c.name order by c.name), '[]') from app.contractors c
+    where c.company_id = p_company and exists (select 1 from app.contractor_counts h where h.contractor_id = c.id));
 end $$;
 
 -- Overview --------------------------------------------------------------------
@@ -906,16 +920,16 @@ language plpgsql security definer set search_path = '' as $$
 declare c app.companies; n app.companies; v_admin text;
 begin
   perform app.require_admin();
-  if p_add_days is null or p_add_days not between 0 and 3650 then perform app.fail('days'); end if;
+  if p_add_days is null or p_add_days not between -3650 and 3650 then perform app.fail('days'); end if;
   select name into v_admin from app.platform_admins where id = app.uid();
   select * into c from app.companies where id = p_company for update;
   if c.id is null then perform app.fail('missing'); end if;
   update app.companies set locked = coalesce(p_locked, locked), admin_note = left(coalesce(p_note, admin_note), 1000),
-    expires_at = case when p_add_days > 0 then greatest(expires_at, now()) + make_interval(days => p_add_days) else expires_at end
+    expires_at = case when p_add_days > 0 then greatest(expires_at, now()) else expires_at end + make_interval(days => p_add_days)
     where id = p_company returning * into n;
-  if p_add_days > 0 then
+  if p_add_days <> 0 then
     insert into app.history (company_id, by_name, by_support, action, after) values (p_company, v_admin, true,
-      'licence.renew', jsonb_build_object('days', p_add_days, 'expires_at', n.expires_at));
+      case when p_add_days > 0 then 'licence.renew' else 'licence.shorten' end, jsonb_build_object('days', p_add_days, 'expires_at', n.expires_at));
   end if;
   if n.locked <> c.locked then
     insert into app.history (company_id, by_name, by_support, action) values (p_company, v_admin, true,

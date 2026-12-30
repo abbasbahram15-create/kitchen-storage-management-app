@@ -72,7 +72,8 @@ function Manage({ company: c, onClose }: { company: OwnerCompany; onClose: () =>
   const [locking, setLocking] = useState(false);
   const update = (p_add_days: number, p_locked: boolean | null, p_note: string | null) => call("admin_update_company", { p_company: c.id, p_add_days, p_locked, p_note });
   const n = parseNumber(days) ?? 0;
-  const add = useJob(async () => { await update(n || -1, null, null); toast(t("time_added")); });
+  const add = useJob(async () => { await update(n || 99999, null, null); toast(t("time_added")); });
+  const take = useJob(async () => { await update(-n || -99999, null, null); toast(t("time_taken")); });
   const keep = useJob(async () => { await update(0, null, note); toast(t("saved")); });
   const unlock = useJob(async () => { await update(0, false, null); toast(t("saved")); });
   if (locking) return <Confirm title={t("lock_title", { name: c.name })} text={t("lock_text")} action={t("lock")} run={() => update(0, true, null)} onClose={() => setLocking(false)} />;
@@ -81,8 +82,9 @@ function Manage({ company: c, onClose }: { company: OwnerCompany; onClose: () =>
       <p>{t("ends_on", { date: dayOf(c.expires_at), days: dayWord(daysUntil(c.expires_at)) })}</p>
       <form className="lines" onSubmit={(e) => { e.preventDefault(); void add.go(); }}>
         <h3>{t("add_time")}</h3><Length days={days} onChange={setDays} />
-        {add.error && <Problem text={add.error} />}
+        {(add.error || take.error) && <Problem text={(add.error || take.error)!} />}
         <Button type="submit" look="main" busy={add.busy}>{n > 0 ? t("add_days", { days: dayWord(n) }) : t("add_time")}</Button>
+        {n > 0 && <Button look="quiet" busy={take.busy} onClick={take.go}>{t("take_days", { days: dayWord(n) })}</Button>}
       </form>
       <form className="lines" onSubmit={(e) => { e.preventDefault(); void keep.go(); }}>
         <Field label={t("private_note")}>{(id) => <textarea id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}</Field>

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { useQueryClient } from "@tanstack/react-query";
 import { AppError, MEALS, type Meal } from "../lib/api";
 import { useI18n, type I18n } from "../lib/i18n";
-import { addDays, isoDay, parseNumber, useOnline } from "../lib/tools";
+import { addDays, isoDay, parseNumber, tidy, unclear, useOnline } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { Icon, type IconName } from "./icons";
 
@@ -43,14 +43,16 @@ export function TextField({ label, help, error, onChange, ...rest }: TextProps) 
   return <Field label={label} help={help} error={error}>{(id) => <input id={id} autoComplete="off" {...rest} onChange={(e) => onChange(e.target.value)} />}</Field>;
 }
 /** Numbers as text, so phones show the number pad and Arabic digits work. */
-export function NumberField({ suffix, whole, ...rest }: TextProps & { suffix?: string; whole?: boolean }) {
+export function NumberField({ suffix, whole, exact, ...rest }: TextProps & { suffix?: string; whole?: boolean; /** Read with parseAmount: 1,250 is asked about, not guessed. */ exact?: boolean }) {
+  const { t } = useI18n();
   const { label, help, error, onChange, ...input } = rest;
+  const asks = exact && unclear(input.value) && t("comma_unclear", { a: tidy(parseNumber(input.value)!), b: tidy(parseNumber(input.value)! / 1000) });
   return (
-    <Field label={label} help={help} error={error}>
+    <Field label={label} help={help} error={asks || error}>
       {(id) => (
         <div className="with-suffix">
           <input id={id} inputMode={whole ? "numeric" : "decimal"} autoComplete="off" dir="ltr" {...input}
-            onChange={(e) => (e.target.value === "" || /^[\d٠-٩۰-۹.,٫٬\s]*$/.test(e.target.value)) && onChange(e.target.value)} />
+            onChange={(e) => (e.target.value === "" || /^[\d٠-٩۰-۹.,،٫٬\s]*$/.test(e.target.value)) && onChange(e.target.value)} />
           {suffix && <span>{suffix}</span>}
         </div>
       )}

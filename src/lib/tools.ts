@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 
-/** Reads numbers however they are typed: 1,250.5 or ١٢٥٠٫٥. Empty or nonsense gives null. */
+const latin = (text: string) => text.trim()
+  .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
+  .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+  .replace(/٫/g, ".").replace(/،/g, ",").replace(/[\u00a0\u202f]/g, " ");
+
+/** Reads numbers however they are typed: 1,250.5 or ١٢٥٠٫٥, and 2,5 as two and a half. Empty or nonsense gives null. */
 export function parseNumber(text: string): number | null {
-  const s = text
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
-    .replace(/٫/g, ".").replace(/[\s,٬]/g, "");
-  return /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : null;
+  let s = latin(text);
+  if (/^[1-9]\d{0,2}([,٬ ]\d{3})+(\.\d*)?$/.test(s)) s = s.replace(/[,٬ ]/g, "");
+  else if (/^\d*,\d+$/.test(s)) s = s.replace(",", ".");
+  return /^(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : null;
 }
+/** 1,250 kg could be a tonne and a quarter or a bag. A person has to say which. */
+export const unclear = (text: string) => /^[1-9]\d{0,2},\d{3}$/.test(latin(text));
+export const parseAmount = (text: string) => (unclear(text) ? null : parseNumber(text));
 
 /** 0.1 + 0.2 style leftovers do not belong in a form field. */
 export const tidy = (n: number, decimals = 3) => String(Number(n.toFixed(decimals)));
@@ -21,18 +28,23 @@ export function addDays(iso: string, n: number) {
 }
 export const daysUntil = (stamp: string) => Math.max(0, Math.ceil((Date.parse(stamp) - Date.now()) / 864e5));
 
-/** A form that survives closing it by accident and the forced update. Cleared on save and on sign out. */
-export function useDraft<T extends object>(name: string, empty: () => T): [T, (change: Partial<T>) => void, () => void] {
+/** A form that survives closing it by accident and the forced update. Cleared on save and on sign out.
+ *  The date and meal of an earlier day are not brought back, or today's food would land on the wrong day. */
+export function useDraft<T extends { on: string }>(name: string, empty: () => T): [T, (change: Partial<T>) => void, (keep?: Partial<T>) => void] {
   const key = `draft-${name}`;
   const [value, setValue] = useState<T>(() => {
-    try { return { ...empty(), ...JSON.parse(sessionStorage.getItem(key) ?? "{}") }; } catch { return empty(); }
+    try {
+      const { day, ...saved } = JSON.parse(sessionStorage.getItem(key) ?? "{}");
+      if (day !== isoDay()) { delete saved.on; delete saved.meal; }
+      return { ...empty(), ...saved };
+    } catch { return empty(); }
   });
   const change = useCallback((part: Partial<T>) => setValue((v) => {
     const next = { ...v, ...part };
-    sessionStorage.setItem(key, JSON.stringify(next));
+    sessionStorage.setItem(key, JSON.stringify({ ...next, day: isoDay() }));
     return next;
   }), [key]);
-  const clear = () => { sessionStorage.removeItem(key); setValue(empty()); };
+  const clear = (keep?: Partial<T>) => { sessionStorage.removeItem(key); setValue({ ...empty(), ...keep }); };
   return [value, change, clear];
 }
 export const clearDrafts = () => Object.keys(sessionStorage).filter((k) => k.startsWith("draft-")).forEach((k) => sessionStorage.removeItem(k));

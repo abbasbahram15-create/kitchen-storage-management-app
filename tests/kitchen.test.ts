@@ -94,6 +94,15 @@ describe("cost of food", () => {
     expect((await co.item("Pasta")).left).toBe(7);
     expect((await usages())[0]).toMatchObject({ dish: "Pasta bake", meal: "dinner", cost: 6 });
   });
+  it("corrects the name, meal and date of the whole dish, and costs it again", async () => {
+    await co.receive("Rice", 10, 10, day(-3)); await co.receive("Meat", 10, 50, day(-3)); await co.receive("Rice", 10, 30, day(-1));
+    await co.use([["Rice", 4], ["Meat", 2]]);
+    const [u] = (await usages()).filter((x) => x.item === "Meat");
+    await rpc(co.manager, "update_usage", { p_company: co.id, p_id: u.id, p_item: u.item_id, p_dish: "Biryani", p_meal: "dinner", p_qty: 3, p_on: day(-2) });
+    const now = await usages();
+    expect(now.map((x) => [x.item, x.dish, x.meal, x.date, x.qty, x.cost])).toEqual([["Meat", "Biryani", "dinner", day(-2), 3, 15], ["Rice", "Biryani", "dinner", day(-2), 4, 4]]);
+    expect((await rpc<any[]>(co.manager, "list_history", { p_company: co.id })).filter((h) => h.action === "usage.edit")).toHaveLength(2);
+  });
 });
 
 describe("people", () => {
@@ -116,6 +125,7 @@ describe("people", () => {
     const id = await add();
     await rpc(co.manager, "update_headcount", { p_company: co.id, p_id: id, p_on: day(), p_meal: "dinner", p_customers: 1, p_employees: 2, p_contractors: [{ name: "delta", workers: 3 }] });
     expect((await list())[0]).toMatchObject({ meal: "dinner", customers: 1, contractors: [{ name: "Delta", workers: 3 }] });
+    expect(await rpc(co.chef, "list_contractors", { p_company: co.id })).toEqual(["Delta"]); // Al Noor is in no entry any more
   });
 });
 

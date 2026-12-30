@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Item, Meal, Usage } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { isoDay, parseNumber, tidy, useDraft } from "../lib/tools";
+import { isoDay, parseAmount, tidy, useDraft } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
 import { Button, Combo, Confirm, DateField, Dialog, Empty, IconButton, MealChoice, NumberField, Problem, RangePicker, Show, TextField, fold, likelyMeal, rangeOf, useJob, useToast } from "../ui/kit";
 import { Day, Row, groupBy } from "./shared";
@@ -20,9 +20,9 @@ export function Used() {
         {(rows) => rows.length === 0 ? <div className="panel"><Empty title={t("used_empty")} text={perms.used >= 2 ? t("used_empty_text") : undefined} /></div> :
           groupBy(rows, (r) => r.date).map(([date, day]) => (
             <Day key={date} date={date} side={cost(day)}>
-              {groupBy(day, (r) => `${r.dish_id}|${r.dish}|${r.meal}`).map(([key, lines]) => (
+              {groupBy(day, (r) => `${fold(r.dish)}|${r.meal}`).map(([key, lines]) => (
                 <section className="dish" key={key}>
-                  <header><h3><bdi>{lines[0].dish}</bdi><small>{t(lines[0].meal)}. {t("by", { name: lines[0].by })}</small></h3><strong className="num">{cost(lines)}</strong></header>
+                  <header><h3><bdi>{lines[0].dish}</bdi><small>{t(lines[0].meal)}. {t("by", { name: [...new Set(lines.map((l) => l.by))].join(comma) })}</small></h3><strong className="num">{cost(lines)}</strong></header>
                   <ul className="rows">{lines.map((u) => <Row key={u.id} onOpen={manager ? () => setOpen(u) : undefined} main={<bdi>{u.item}</bdi>} side={<>{qty(u.qty, u.unit)}{u.cost !== undefined && <span className="soft">{comma}<bdi>{money(u.cost, company.currency)}</bdi></span>}</>} />)}</ul>
                 </section>
               ))}
@@ -50,13 +50,13 @@ function CookForm({ onClose }: { onClose: () => void }) {
   const setLine = (key: number, c: Partial<Line>) => change({ lines: f.lines.map((l) => (l.key === key ? { ...l, ...c } : l)) });
   const filled = f.lines.filter((l) => l.item.trim() || l.qty.trim());
   /** What is left of an item once the other lines of this dish have taken theirs. */
-  const leftFor = (line: Line, item: Item) => (item.left ?? 0) - f.lines.reduce((s, l) => s + (l !== line && find(l.item)?.id === item.id ? parseNumber(l.qty) ?? 0 : 0), 0);
+  const leftFor = (line: Line, item: Item) => (item.left ?? 0) - f.lines.reduce((s, l) => s + (l !== line && find(l.item)?.id === item.id ? parseAmount(l.qty) ?? 0 : 0), 0);
   const job = useJob(async () => {
-    await send("add_usage", { p_dish: f.dish, p_meal: f.meal, p_on: f.on, p_lines: filled.map((l) => ({ item: find(l.item)!.id, qty: parseNumber(l.qty) })) });
+    await send("add_usage", { p_dish: f.dish, p_meal: f.meal, p_on: f.on, p_lines: filled.map((l) => ({ item: find(l.item)!.id, qty: parseAmount(l.qty) })) });
     toast(`${t("saved")}: ${f.dish.trim()}`);
     clear();
   }, onClose);
-  const save = () => { setTried(true); if (filled.every((l) => find(l.item) && parseNumber(l.qty))) void job.go(); };
+  const save = () => { setTried(true); if (filled.every((l) => find(l.item) && parseAmount(l.qty))) void job.go(); };
   return (
     <Dialog wide title={t("add_food")} onClose={onClose} onSubmit={save} actions={<Button type="submit" look="main" busy={job.busy}>{t("save")}</Button>}>
       <TextField label={t("dish")} placeholder={t("dish_hint")} value={f.dish} maxLength={80} onChange={(dish) => change({ dish })} />
@@ -64,14 +64,14 @@ function CookForm({ onClose }: { onClose: () => void }) {
       <div className="lines">
         <h3>{t("items_used")}</h3>
         {f.lines.map((l) => {
-          const item = find(l.item), q = parseNumber(l.qty), left = item && leftFor(l, item);
+          const item = find(l.item), q = parseAmount(l.qty), left = item && leftFor(l, item);
           const over = left !== undefined && q !== null && q > left;
           const started = l.item.trim() || l.qty.trim();
           return (
             <div className="line" key={l.key}>
               <Combo label={t("item")} value={l.item} options={items.filter((x) => (x.left ?? 1) > 0)} onText={(v) => setLine(l.key, { item: v })} onPick={(o) => setLine(l.key, { item: o.name })}
                 detail={(o) => o.left !== undefined && t("left_n", { n: qty(o.left, o.unit) })} empty={t("no_match")} error={tried && started && !item ? t("choose_item") : undefined} />
-              <NumberField label={t("amount")} suffix={item && t(item.unit)} value={l.qty} onChange={(v) => setLine(l.key, { qty: v })}
+              <NumberField exact label={t("amount")} suffix={item && t(item.unit)} value={l.qty} onChange={(v) => setLine(l.key, { qty: v })}
                 error={over ? t("not_enough", { n: qty(Math.max(0, left), item!.unit) }) : tried && started && !q ? t("err.amount") : undefined} help={item && left !== undefined ? t("left_n", { n: qty(Math.max(0, left), item.unit) }) : undefined} />
               <IconButton icon="trash" label={t("remove")} disabled={f.lines.length === 1} onClick={() => change({ lines: f.lines.filter((x) => x !== l) })} />
             </div>
@@ -94,7 +94,7 @@ function UsageForm({ old, onClose }: { old: Usage; onClose: () => void }) {
   const [deleting, setDeleting] = useState(false);
   const item = items.find((x) => fold(x.name) === fold(f.item));
   const job = useJob(async () => {
-    await send("update_usage", { p_id: old.id, p_item: item?.id ?? null, p_dish: f.dish, p_meal: f.meal, p_qty: parseNumber(f.qty), p_on: f.on });
+    await send("update_usage", { p_id: old.id, p_item: item?.id ?? null, p_dish: f.dish, p_meal: f.meal, p_qty: parseAmount(f.qty), p_on: f.on });
     toast(t("saved"));
   }, onClose);
   if (deleting) return <Confirm title={t("confirm_delete")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_usage", { p_id: old.id })} onClose={onClose} />;
@@ -103,8 +103,9 @@ function UsageForm({ old, onClose }: { old: Usage; onClose: () => void }) {
       <TextField label={t("dish")} value={f.dish} maxLength={80} onChange={(dish) => setF({ ...f, dish })} />
       <MealChoice value={f.meal} onChange={(meal) => setF({ ...f, meal })} />
       <Combo label={t("item")} value={f.item} options={items} onText={(v) => setF({ ...f, item: v })} onPick={(o) => setF({ ...f, item: o.name })} detail={(o) => o.left !== undefined && t("left_n", { n: qty(o.left, o.unit) })} empty={t("no_match")} />
-      <NumberField label={t("amount")} suffix={t(item?.unit ?? old.unit)} value={f.qty} onChange={(v) => setF({ ...f, qty: v })} />
+      <NumberField exact label={t("amount")} suffix={t(item?.unit ?? old.unit)} value={f.qty} onChange={(v) => setF({ ...f, qty: v })} />
       <DateField label={t("cooked_on")} value={f.on} onChange={(on) => setF({ ...f, on })} />
+      <p className="field-help">{t("whole_dish")}</p>
       {job.error && <Problem text={job.error} />}
     </Dialog>
   );

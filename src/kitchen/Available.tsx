@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Item, Unit } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { parseNumber, tidy } from "../lib/tools";
+import { parseAmount, tidy } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
 import { Button, Choice, Confirm, Dialog, Empty, NumberField, Problem, Show, TextField, fold, useJob, useToast } from "../ui/kit";
 import { Icon, Pan } from "../ui/icons";
@@ -66,7 +66,7 @@ function ItemForm({ item, onClose }: { item: Item; onClose: () => void }) {
   const [unit, setUnit] = useState<Unit>(item.unit);
   const [low, setLow] = useState(item.low_level == null ? "" : tidy(item.low_level));
   const [deleting, setDeleting] = useState(false);
-  const job = useJob(async () => { await send("update_item", { p_id: item.id, p_name: name, p_unit: unit, p_low: low.trim() ? parseNumber(low) : null }); toast(t("saved")); }, onClose);
+  const job = useJob(async () => { await send("update_item", { p_id: item.id, p_name: name, p_unit: unit, p_low: low.trim() ? parseAmount(low) : null }); toast(t("saved")); }, onClose);
   if (deleting) return <Confirm title={t("delete_item")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_item", { p_id: item.id })} onClose={onClose} />;
   return (
     <Dialog title={t("edit_item")} onClose={onClose} onSubmit={job.go} actions={<><Button className="start" look="quiet" icon="trash" onClick={() => setDeleting(true)}>{t("delete")}</Button><Button type="submit" look="main" busy={job.busy}>{t("save")}</Button></>}>

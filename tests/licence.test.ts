@@ -66,6 +66,14 @@ describe("expiry", () => {
     await rpc(admin.c, "admin_update_company", { p_company: co.id, p_add_days: 30, p_locked: null, p_note: null });
     expect((Date.parse((await rpc(co.manager, "me")).company.expires_at) - Date.now()) / 864e5).toBeCloseTo(60, 1);
   });
+  it("lets the owner take back days added by mistake", async () => {
+    const co = await makeCompany(admin.c);
+    const add = (p_add_days: number) => rpc(admin.c, "admin_update_company", { p_company: co.id, p_add_days, p_locked: null, p_note: null });
+    await add(365); await add(-365);
+    expect((Date.parse((await rpc(co.manager, "me")).company.expires_at) - Date.now()) / 864e5).toBeCloseTo(30, 1);
+    expect((await rpc<any[]>(co.manager, "list_history", { p_company: co.id }))[0].action).toBe("licence.shorten");
+    expect(await key(add(-99999))).toBe("err.days");
+  });
   it("lets the owner lock a company, and a code cannot undo that", async () => {
     const co = await makeCompany(admin.c);
     await rpc(admin.c, "admin_update_company", { p_company: co.id, p_add_days: 0, p_locked: true, p_note: null });

@@ -32,6 +32,8 @@ function build(lang: Lang) {
     qty: (n: number, unit: string) => `${number(n)} ${t(unit === "piece" ? "piece" : "kg")}`,
     /** Joins short facts on one line. */
     comma: lang === "ar" ? "، " : ", ",
+    /** How many decimals a price is kept to: two, or three for the likes of the Kuwaiti dinar. */
+    places: (currency: string) => Math.max(2, new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2),
     /** Money, with a third decimal when the amount is a small price per unit. */
     money: (n: number, currency: string, unitPrice = false) => {
       const latin = !ARABIC_SYMBOL.has(currency);
