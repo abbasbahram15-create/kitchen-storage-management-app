@@ -82,9 +82,9 @@ export type Me =
   | { kind: "admin"; verified: boolean; config: Config; unread: number }
   | { kind: "member"; member: Member; company: Company; config: Config; unread: number };
 export interface Item { id: string; name: string; unit: Unit; low_level?: number | null; received?: number; used?: number; left?: number; full?: number; avg_cost?: number; value?: number }
-export interface Receipt { id: string; item_id: string; item: string; unit: Unit; qty: number; date: string; note: string; by: string; at: string; total?: number; unit_cost?: number }
-export interface Usage { id: string; dish_id: string; item_id: string; item: string; unit: Unit; qty: number; dish: string; meal: Meal; date: string; by: string; at: string; cost?: number }
-export interface Headcount { id: string; date: string; meal: Meal; customers: number; employees: number; by: string; at: string; contractors: { name: string; workers: number }[] }
+export interface Receipt { id: string; item_id: string; item: string; unit: Unit; qty: number; date: string; note: string; by: string; at: string; rev: number; total?: number; unit_cost?: number }
+export interface Usage { id: string; dish_id: string; item_id: string; item: string; unit: Unit; qty: number; dish: string; meal: Meal; date: string; by: string; at: string; rev: number; cost?: number }
+export interface Headcount { id: string; date: string; meal: Meal; customers: number; employees: number; by: string; at: string; rev: number; contractors: { name: string; workers: number }[] }
 export interface Report {
   received: number; used: number; customers: number; employees: number; workers: number; stock_value: number;
   days: { d: string; received: number; used: number; breakfast: number; lunch: number; dinner: number }[];

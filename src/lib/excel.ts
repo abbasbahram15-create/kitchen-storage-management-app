@@ -8,12 +8,13 @@ type Send = <T>(name: string, args: Record<string, unknown>) => Promise<T>;
 
 const head = (...names: string[]): Cell[] => names.map((value) => ({ value, fontWeight: "bold", backgroundColor: "#3A1D46", textColor: "#FFFFFF" }));
 const bold = (value: string): Cell => ({ value, fontWeight: "bold" });
-const cash = (value: number): Cell => ({ value, format: "#,##0.00" });
-const price = (value: number): Cell => ({ value, format: "#,##0.00##" });
 const day = (iso: string): Cell => ({ value: new Date(iso + "T00:00:00Z"), type: Date, format: "yyyy-mm-dd" });
 
 /** Everything the person may see for these dates, one sheet per tab, as real numbers and dates. */
-export async function workbook({ t, dir }: I18n, company: Company, perms: Perms, range: Range, send: Send): Promise<Blob> {
+export async function workbook({ t, dir, decimals }: I18n, company: Company, perms: Perms, range: Range, send: Send): Promise<Blob> {
+  const after = decimals(company.currency);
+  const cash = (value: number): Cell => ({ value, format: after ? `#,##0.${"0".repeat(after)}` : "#,##0" });
+  const price = (value: number): Cell => ({ value, format: `#,##0.${"0".repeat(Math.max(2, after))}##` });
   const dates = { p_from: range.from, p_to: range.to };
   const [report, received, used, items, meals] = await Promise.all([
     send<Report>("report", dates),

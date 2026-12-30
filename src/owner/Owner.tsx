@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router";
 import { AppError, call, supabase, type Me, type OwnerCompany } from "../lib/api";
 import { useI18n } from "../lib/i18n";
+import { digits } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { FULL } from "../lib/workspace";
 import { useSignOut } from "../App";
@@ -76,7 +77,7 @@ function SecondStep() {
   const [factor, setFactor] = useState("");
   useEffect(() => { void supabase.auth.mfa.listFactors().then(({ data }) => setFactor(data?.totp[0]?.id ?? "")); }, []);
   const job = useJob(async () => {
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor, code: code.replace(/\D/g, "") });
+    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor, code: digits(code).replace(/\D/g, "") });
     if (error) throw new AppError(error.status === 429 ? "err.many_tries" : "err.auth_code");
   });
   return (

@@ -38,7 +38,11 @@ written to a history the manager can read. One manager plus at most 10 active us
   An item keeps one unit.
 - **Used:** dish, meal, date, and one or more items. Cannot exceed what is available.
 - **Available:** received minus used, per item, with a low-stock level.
-- **Cost of used food:** moving average cost, replayed in date order, so later fixes correct old costs.
+- **Cost of used food:** moving average cost, worked out again in date order after every change, so later
+  fixes correct old costs. Food dated before the delivery it came from takes that delivery's price.
+  Cost of food used plus the value of what is left always equals what was paid.
+- **Saving:** pressing Save again after a lost connection saves once. A correction typed over an older
+  copy of an entry is refused. Changing an item's unit relabels past amounts, after asking.
 - **Customers:** per date and meal: customers, employees, and workers per contractor. Total is the sum.
 - **Overview:** money received, cost of food used, people fed, cost per person, charts, Excel export.
 - **Expired or locked:** no data is readable except the company name and status; help messages and

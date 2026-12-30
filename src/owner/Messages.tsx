@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { call, type HelpMessage, type Thread } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { Empty, Show } from "../ui/kit";
+import { Button, Empty, Show } from "../ui/kit";
 import { Chat } from "../kitchen/Help";
 
 export function Messages() {
@@ -18,7 +18,7 @@ export function Messages() {
           if (!all.length) return <div className="panel"><Empty title={t("messages_empty")} text={t("messages_empty_text")} /></div>;
           const thread = all.find((x) => x.member_id === open);
           return (
-            <div className="panel split">
+            <div className={`panel split${thread ? " reading" : ""}`}>
               <ul className="rows">
                 {all.map((x) => (
                   <li key={x.member_id}><button type="button" className={`row${x.member_id === open ? " active" : ""}`} aria-current={x.member_id === open || undefined} onClick={() => setOpen(x.member_id)}>
@@ -26,7 +26,7 @@ export function Messages() {
                   </button></li>
                 ))}
               </ul>
-              {thread && <Conversation key={thread.member_id} thread={thread} />}
+              {thread && <Conversation key={thread.member_id} thread={thread} onBack={() => setOpen(null)} />}
             </div>
           );
         }}
@@ -34,13 +34,13 @@ export function Messages() {
     </>
   );
 }
-function Conversation({ thread }: { thread: Thread }) {
+function Conversation({ thread, onBack }: { thread: Thread; onBack: () => void }) {
   const { t } = useI18n();
   const query = useQuery({ queryKey: ["admin_thread", thread.member_id], queryFn: () => call<HelpMessage[]>("admin_thread", { p_member: thread.member_id }), refetchInterval: 20_000 });
   return (
     <div>
-      <div className="actions" style={{ padding: "1rem 1rem 0" }}><h2 style={{ marginInlineEnd: "auto" }}><bdi>{thread.company}</bdi></h2><Link className="btn" to={`/admin/company/${thread.company_id}`}>{t("open_company")}</Link></div>
-      <Chat query={query} mine={(m) => m.from_support} other={thread.full_name} send={(p_body) => call("admin_reply", { p_member: thread.member_id, p_body })} />
+      <div className="actions" style={{ padding: "1rem 1rem 0" }}><Button className="split-back" icon="back" onClick={onBack}>{t("messages")}</Button><h2 style={{ marginInlineEnd: "auto" }}><bdi>{thread.company}</bdi></h2><Link className="btn" to={`/admin/company/${thread.company_id}`}>{t("open_company")}</Link></div>
+      <Chat name={`reply-${thread.member_id}`} query={query} mine={(m) => m.from_support} other={thread.full_name} send={(p_body) => call("admin_reply", { p_member: thread.member_id, p_body })} />
     </div>
   );
 }

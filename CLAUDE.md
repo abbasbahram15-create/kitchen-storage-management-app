@@ -16,6 +16,7 @@ The owner is not a programmer. Explain things in plain words.
 - Never edit a migration that is already live. Add a new file.
 - Errors are phrases: raise `app.fail('key')` and add `"err.key"` to `words.ts` in both languages.
 - Layout uses logical properties only (`inline`, `block`, `start`, `end`), so Arabic mirrors by itself.
+- Anything that changes stock calls `app.take_turn` first and `app.settle` for each item it touched. A function that adds something takes `p_send` (see `app.sent_before`), and one that edits an entry takes `p_rev`, so retries and old forms do no harm.
 - Chefs must never receive prices from the server. Hiding them on screen is not enough.
 - Never commit `android/*.keystore` or `android/keystore.properties`. The owner keeps the only copy. Without it no update can be installed over the old app.
 

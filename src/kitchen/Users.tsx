@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { account, type Member, type Perms, type Role } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { copyText, makePassword } from "../lib/tools";
+import { copyText, digits, makePassword } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
-import { Button, Choice, Confirm, Dialog, PasswordField, Problem, Show, TextField, useJob, useToast } from "../ui/kit";
+import { Button, Choice, Confirm, Dialog, PasswordField, Show, TextField, useJob, useToast } from "../ui/kit";
 import { Row } from "./shared";
 
 const roleWord = (r: Role): Word => `role_${r}`;
@@ -74,12 +74,11 @@ function AddUser({ onClose }: { onClose: () => void }) {
     );
   }
   return (
-    <Dialog title={t("add_user")} onClose={onClose} onSubmit={job.go} actions={<Button type="submit" look="main" busy={job.busy}>{t("add_user")}</Button>}>
+    <Dialog title={t("add_user")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<Button type="submit" look="main" busy={job.busy}>{t("add_user")}</Button>}>
       <TextField label={t("full_name")} value={f.full_name} maxLength={60} onChange={(full_name) => setF({ ...f, full_name })} />
       <RoleFields role={role} setRole={setRole} perms={perms} setPerms={setPerms} />
-      <TextField label={t("username")} help={t("username_help")} value={f.username} maxLength={30} dir="ltr" autoCapitalize="none" spellCheck={false} onChange={(v) => setF({ ...f, username: v.toLowerCase() })} />
+      <TextField label={t("username")} help={t("username_help")} value={f.username} maxLength={30} dir="ltr" autoCapitalize="none" spellCheck={false} onChange={(v) => setF({ ...f, username: digits(v).toLowerCase() })} />
       <PasswordField label={t("password")} help={t("password_help")} value={f.password} onChange={(password) => setF({ ...f, password })} autoComplete="new-password" extra={<div><Button look="quiet" icon="key" onClick={() => setF({ ...f, password: makePassword() })}>{t("suggest_password")}</Button></div>} />
-      {job.error && <Problem text={job.error} />}
     </Dialog>
   );
 }
@@ -98,11 +97,10 @@ function EditUser({ user, onClose }: { user: Member; onClose: () => void }) {
   if (step === "password") return <NewPassword user={user} onClose={onClose} />;
   if (step === "remove") return <Confirm title={t("remove_user", { name: user.full_name })} text={t("remove_user_text")} action={t("remove")} run={() => update(false)} onClose={onClose} />;
   return (
-    <Dialog title={t("edit_user")} onClose={onClose} onSubmit={job.go} actions={<>{user.active && !manager && <Button className="start" look="quiet" icon="trash" onClick={() => setStep("remove")}>{t("remove")}</Button>}<Button type="submit" look="main" busy={job.busy}>{t(user.active ? "save" : "restore")}</Button></>}>
+    <Dialog title={t("edit_user")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<>{user.active && !manager && <Button className="start" look="quiet" icon="trash" onClick={() => setStep("remove")}>{t("remove")}</Button>}<Button type="submit" look="main" busy={job.busy}>{t(user.active ? "save" : "restore")}</Button></>}>
       <TextField label={t("full_name")} value={name} maxLength={60} onChange={setName} />
       {!manager && <RoleFields role={role} setRole={setRole} perms={perms} setPerms={setPerms} />}
       {user.active && <div><Button icon="key" onClick={() => setStep("password")}>{t("reset_password")}</Button></div>}
-      {job.error && <Problem text={job.error} />}
     </Dialog>
   );
 }
@@ -114,10 +112,9 @@ function NewPassword({ user, onClose }: { user: Member; onClose: () => void }) {
   const [pass, setPass] = useState(makePassword);
   const job = useJob(async () => { await account({ action: "set_password", company: company.id, member: user.id, password: pass }); toast(t("password_set")); }, onClose);
   return (
-    <Dialog title={t("reset_password")} onClose={onClose} onSubmit={job.go} actions={<><Button icon="copy" onClick={() => { void copyText(pass); toast(t("copied")); }}>{t("copy")}</Button><Button type="submit" look="main" busy={job.busy}>{t("save")}</Button></>}>
+    <Dialog title={t("reset_password")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<><Button icon="copy" onClick={() => { void copyText(pass); toast(t("copied")); }}>{t("copy")}</Button><Button type="submit" look="main" busy={job.busy}>{t("save")}</Button></>}>
       <p>{t("password_reset_text", { name: user.full_name })}</p>
       <PasswordField label={t("new_password")} help={t("password_help")} value={pass} onChange={setPass} autoComplete="new-password" extra={<div><Button look="quiet" icon="key" onClick={() => setPass(makePassword())}>{t("suggest_password")}</Button></div>} />
-      {job.error && <Problem text={job.error} />}
     </Dialog>
   );
 }

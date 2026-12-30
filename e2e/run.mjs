@@ -20,7 +20,7 @@ async function person(name, { lang = "en", phone = false, apk = 0 } = {}) {
   const context = await browser.newContext({ ...(apk && { userAgent: `Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile AxialKitchenApp/${apk}` }), viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 820 }, hasTouch: phone, locale: lang === "ar" ? "ar-IQ" : "en-GB", acceptDownloads: true });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
-  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && problems.push(`${name}: ${m.text()}`));
+  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d|ERR_FAILED/.test(m.text()) && problems.push(`${name}: ${m.text()}`));
   page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
   await page.goto(app.url);
   return page;
@@ -143,8 +143,8 @@ const parts = {
     const [file] = await Promise.all([boss.waitForEvent("download"), click(boss, "تصدير إلى إكسل")]);
     await file.saveAs(`${shots}export.xlsx`); assert.match(file.suggestedFilename(), /^AxialKitchen-.*\.xlsx$/);
     const names = execFileSync("unzip", ["-p", `${shots}export.xlsx`, "xl/workbook.xml"], { encoding: "utf8" });
-    for (const n of ["الملخص", "الوارد", "المستهلك", "المتوفر", "الآكلون"]) assert.ok(names.includes(n), `${n} missing from Excel`);
-    for (const [name, word] of [["received", "الوارد"], ["used", "المستهلك"], ["available", "المتوفر"], ["customers", "الآكلون"], ["users", "المستخدمون"], ["settings", "الإعدادات"]]) { await tab(boss, word); await boss.getByRole("heading", { name: word, level: 1 }).waitFor(); await boss.locator(".loading").waitFor({ state: "detached" }); await shot(boss, `${name}-pc-ar`); }
+    for (const n of ["الملخص", "الوارد", "المصروف", "المتوفر", "عدد الأشخاص"]) assert.ok(names.includes(n), `${n} missing from Excel`);
+    for (const [name, word] of [["received", "الوارد"], ["used", "المصروف"], ["available", "المتوفر"], ["customers", "عدد الأشخاص"], ["users", "المستخدمون"], ["settings", "الإعدادات"]]) { await tab(boss, word); await boss.getByRole("heading", { name: word, level: 1 }).waitFor(); await boss.locator(".loading").waitFor({ state: "detached" }); await shot(boss, `${name}-pc-ar`); }
     const phone = await person("manager phone", { phone: true }); await signIn(phone, co.slug, "boss"); await phone.locator(".chart svg").first().waitFor(); await fits(phone, "overview");
     await phone.screenshot({ path: `${shots}overview-phone.png`, fullPage: true }); await phone.getByRole("button", { name: "Show as table" }).first().click(); await fits(phone, "overview table");
     await phone.getByRole("combobox", { name: "Period" }).selectOption("7"); await phone.setViewportSize({ width: 340, height: 700 });
@@ -196,6 +196,63 @@ const parts = {
     assert.equal(sent.type, "save"); assert.match(sent.name, /\.xlsx$/); assert.equal(Buffer.from(sent.data, "base64").subarray(0, 2).toString(), "PK");
     await phone.route("**/rpc/public_config", async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), min_apk: 2, apk_url: "https://example.com/new.apk" } }); });
     await phone.reload(); await phone.getByRole("alertdialog", { name: "Install the new app" }).waitFor(); assert.equal(await phone.getByRole("link", { name: "Download" }).getAttribute("href"), "https://example.com/new.apk");
+  },
+
+  async "slips: wrong keys, lost replies, midnight, Arabic digits"() {
+    const admin = await makeAdmin(); const co = await makeCompany(admin.c);
+    await co.receive("Rice flour", 20, 40); await co.receive("Oil", 12, 24, day(), "piece");
+    const boss = await person("manager slips"); await signIn(boss, co.slug, "boss"); await tab(boss, "Received");
+    const item = boss.getByRole("combobox", { name: "Item" }), form = boss.locator("dialog");
+    // Enter keeps the new name that was typed, and the first field is ready for typing.
+    await click(boss, "Add delivery"); assert.equal(await item.evaluate((e) => e === document.activeElement), true);
+    await boss.keyboard.type("Rice"); await boss.keyboard.press("Enter"); assert.equal(await item.inputValue(), "Rice");
+    await item.fill("Ri"); await boss.keyboard.press("ArrowDown"); await boss.keyboard.press("Enter"); assert.equal(await item.inputValue(), "Rice flour");
+    await item.fill("oil"); await boss.keyboard.press("Enter"); assert.equal(await item.inputValue(), "Oil"); assert.ok(await form.getByRole("radio", { name: "Pieces" }).isChecked());
+    // A date typed as tomorrow is refused by its own field.
+    await item.fill("Rice"); await boss.keyboard.press("Escape"); await form.getByRole("radio", { name: "Kilograms" }).check(); await fill(boss, "Amount", "3"); await fill(boss, "Total cost", "10"); assert.equal(await boss.getByLabel("Price per kg").inputValue(), "3.33");
+    await fill(boss, "Received on", day(1)); await click(boss, "Save"); await form.locator(".field-error", { hasText: "not in the future" }).waitFor(); await fill(boss, "Received on", day());
+    // The reply is lost, Save is pressed again, and it is there once.
+    await boss.route("**/rpc/add_receipt", async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
+    await click(boss, "Save"); await boss.getByRole("alert").filter({ hasText: "Can't reach the server" }).waitFor();
+    await click(boss, "Save"); await toast(boss, "Rice"); assert.equal((await co.item("Rice")).received, 3);
+    // Lost again, but this time the amount was changed before the second try.
+    await click(boss, "Add delivery"); await item.fill("Rice"); await boss.keyboard.press("Enter"); await fill(boss, "Amount", "5"); await fill(boss, "Total cost", "5");
+    await boss.route("**/rpc/add_receipt", async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
+    await click(boss, "Save"); await boss.getByRole("alert").waitFor(); await fill(boss, "Amount", "6"); await click(boss, "Save"); await boss.getByRole("heading", { name: "Already saved" }).waitFor(); await click(boss, "Close");
+    assert.equal((await co.item("Rice")).received, 8); await click(boss, "Add delivery"); assert.equal(await boss.getByLabel("Amount").inputValue(), ""); await click(boss, "Close");
+    // Two managers' screens: the second save says the entry has changed.
+    await boss.getByRole("button", { name: /Oil/ }).click(); const [oil] = (await rpc(co.manager, "list_receipts", { p_company: co.id, p_from: day(), p_to: day() })).filter((r) => r.item === "Oil");
+    await rpc(co.manager, "update_receipt", { p_company: co.id, p_id: oil.id, p_item: oil.item_id, p_qty: 14, p_total: 28, p_on: day(), p_note: "", p_rev: oil.rev });
+    await shot(boss, "edit-delivery-pc"); await fill(boss, "Note (optional)", "late"); await click(boss, "Save"); await boss.getByRole("alert").filter({ hasText: "Someone else has just changed" }).waitFor(); await click(boss, "Close");
+    // Kilograms to pieces is asked about.
+    await tab(boss, "Available"); await boss.getByRole("button", { name: /Rice flour/ }).click(); await form.getByRole("radio", { name: "Pieces" }).check(); await click(boss, "Save");
+    await boss.getByText("20 kg received becomes 20 pcs").waitFor(); await shot(boss, "unit-change-pc"); await click(boss, "Change unit"); await boss.getByRole("button", { name: /20 pcs.*Rice flour/ }).waitFor();
+    // Past midnight, "7 days" moves on and so does today.
+    await boss.clock.install({ time: new Date() }); await tab(boss, "Received"); await boss.getByRole("heading", { name: "Today" }).waitFor();
+    const asked = boss.waitForRequest((r) => r.url().includes("list_receipts") && r.postDataJSON().p_to === day(1)); await boss.clock.fastForward("24:00:30"); await asked; await boss.getByRole("heading", { name: "Yesterday" }).waitFor();
+
+    // A chef on a phone: the refusal is in view above the buttons, and there is a way out.
+    const chef = await person("chef slips", { phone: true }); await signIn(chef, co.slug, "chef"); await click(chef, "Add food cooked"); await fill(chef, "What was cooked", "Bread");
+    for (let n = 0; n < 5; n++) await click(chef, "Add another item");
+    await chef.getByRole("combobox", { name: "Item" }).first().fill("Oil"); await chef.getByRole("option", { name: /Oil/ }).click(); await chef.getByLabel("Amount").first().fill("99"); await click(chef, "Save");
+    const alert = chef.getByRole("alert").filter({ hasText: "Not enough Oil" }); await alert.waitFor(); const box = await alert.boundingBox(); assert.ok(box.y > 0 && box.y + box.height <= 844, `error at ${JSON.stringify(box)}`); await shot(chef, "error-phone");
+    await chef.getByLabel("Amount").first().fill(""); await click(chef, "Save"); await chef.waitForFunction(() => document.activeElement?.getAttribute("aria-invalid") === "true"); await click(chef, "Close");
+    await tab(chef, "Settings"); await shot(chef, "settings-phone"); await chef.locator("main").getByRole("button", { name: "Sign out" }).click(); await chef.getByRole("link", { name: "Enter your code" }).waitFor();
+
+    // Arabic: a code typed with Arabic digits, the unit beside the number, and nothing too wide.
+    const code = await makeCode(admin.c, 2); const ar = await person("new company ar", { lang: "ar", phone: true }); await ar.setViewportSize({ width: 340, height: 720 }); await fits(ar, "first page ar"); await ar.goto(`${app.url}/start`); await fits(ar, "code page ar");
+    await ar.getByLabel("الرمز", { exact: true }).fill(code.replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[d])); await click(ar, "متابعة"); await ar.getByText("مدة الاشتراك بهذا الرمز: يومان").waitFor(); await fits(ar, "new company ar"); await shot(ar, "start-phone-ar");
+    const boss2 = await person("manager ar phone", { lang: "ar", phone: true }); await boss2.goto(`${app.url}/signin`); await boss2.getByLabel("معرّف الشركة").fill(co.slug); await boss2.getByLabel("اسم المستخدم").fill("boss"); await boss2.getByLabel("كلمة المرور", { exact: true }).fill(PASS); await click(boss2, "تسجيل الدخول");
+    await tab(boss2, "الوارد"); await click(boss2, "إضافة وارد"); await boss2.getByRole("combobox", { name: "المادة" }).fill("Tahini"); await boss2.keyboard.press("Enter"); await boss2.getByLabel("الكمية").fill("123456"); await boss2.getByLabel("التكلفة الكلية").fill("9876543210");
+    for (const label of ["الكمية", "سعر الكيلوغرام", "التكلفة الكلية"]) assert.ok(await boss2.getByLabel(label).evaluate((e) => { const c = getComputedStyle(e), s = e.nextElementSibling.getBoundingClientRect(), b = e.getBoundingClientRect(); return b.left + parseFloat(c.paddingLeft) >= s.right; }), `${label} sits on its unit`);
+    await shot(boss2, "receipt-phone-ar"); await click(boss2, "حفظ"); await boss2.locator(".row-side").first().waitFor();
+    await tab(boss2, "نظرة عامة"); await boss2.locator(".kpis dd").first().waitFor(); assert.deepEqual(await boss2.locator(".kpis dd").evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)), []); await boss2.locator(".kpis").screenshot({ path: `${shots}kpis-phone-ar.png` });
+    // The subscription ends while they are there: the header still fits, and help still reaches the owner.
+    sql(`update app.companies set expires_at = now() - interval '1 day' where id = '${co.id}'`); await boss2.reload(); await boss2.getByRole("heading", { name: "انتهى اشتراكك" }).waitFor(); await boss2.setViewportSize({ width: 340, height: 720 }); await fits(boss2, "ended ar"); await shot(boss2, "ended-phone-ar");
+    await boss2.getByLabel("الرسالة").fill("أريد التجديد"); await boss2.reload(); await boss2.getByRole("heading", { name: "انتهى اشتراكك" }).waitFor(); assert.equal(await boss2.getByLabel("الرسالة").inputValue(), "أريد التجديد"); await click(boss2, "إرسال"); await boss2.locator(".chat .mine").waitFor();
+    // The owner on a phone reads one conversation at a time.
+    const owner = await person("owner phone", { phone: true }); await owner.goto(`${app.url}/admin`); await fill(owner, "Email", admin.email); await fill(owner, "Password", PASS); await click(owner, "Sign in");
+    await owner.getByText(/^Ended on/).first().waitFor(); await tab(owner, "Messages"); const row = owner.getByRole("button", { name: /أريد التجديد/ }).first(); await row.click(); await owner.locator(".chat li").first().waitFor(); assert.equal(await row.isVisible(), false); await shot(owner, "message-phone"); await fits(owner, "message"); await owner.locator(".split-back").click(); await row.waitFor();
   },
 };
 

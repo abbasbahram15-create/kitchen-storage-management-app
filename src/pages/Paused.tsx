@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { call, type Me } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { Button, Dialog, Problem, TextField, useJob, useToast } from "../ui/kit";
+import { digits } from "../lib/tools";
+import { Button, Dialog, TextField, useJob, useToast } from "../ui/kit";
 import { Logo, Pan } from "../ui/icons";
 import { HelpChat } from "../kitchen/Help";
 import { useSignOut } from "../App";
@@ -40,9 +41,8 @@ export function Renew({ onClose }: { onClose: () => void }) {
   const [code, setCode] = useState("");
   const job = useJob(async () => { const until = await call<string>("renew_with_code", { p_code: code }); toast(t("renewed", { date: i.dayOf(until) })); }, onClose);
   return (
-    <Dialog title={t("renew_with_code")} onClose={onClose} onSubmit={job.go} actions={<><Button onClick={onClose}>{t("cancel")}</Button><Button type="submit" look="main" busy={job.busy}>{t("renew")}</Button></>}>
-      <TextField label={t("code")} help={t("code_help")} value={code} dir="ltr" autoCapitalize="characters" spellCheck={false} maxLength={40} autoFocus onChange={(v) => setCode(v.toUpperCase())} />
-      {job.error && <Problem text={job.error} />}
+    <Dialog title={t("renew_with_code")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<><Button onClick={onClose}>{t("cancel")}</Button><Button type="submit" look="main" busy={job.busy}>{t("renew")}</Button></>}>
+      <TextField label={t("code")} help={t("code_help")} value={code} dir="ltr" autoCapitalize="characters" spellCheck={false} maxLength={40} autoFocus onChange={(v) => setCode(digits(v).toUpperCase())} />
     </Dialog>
   );
 }

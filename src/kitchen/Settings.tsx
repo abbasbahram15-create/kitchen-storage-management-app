@@ -3,21 +3,22 @@ import { AppError, BUILD, checkPassword, supabase } from "../lib/api";
 import { CURRENCIES } from "../lib/currencies";
 import { useI18n } from "../lib/i18n";
 import { useInstall } from "../lib/install";
-import { daysUntil } from "../lib/tools";
 import { useSend, useWorkspace } from "../lib/workspace";
 import { Button, Choice, Dialog, PasswordField, Problem, SelectField, TextField, useJob, useToast } from "../ui/kit";
 import { Renew } from "../pages/Paused";
+import { useSignOut } from "../App";
 
 export function LanguageChoice() {
   const { t, lang, setLang } = useI18n();
   return <Choice label={t("language")} value={lang} onChange={setLang} options={[{ value: "en", label: "English" }, { value: "ar", label: "العربية" }]} />;
 }
 export function Settings() {
-  const { t, lang, days, dayOf, number } = useI18n();
+  const { t, lang, ends, number } = useI18n();
   const { company, manager, support } = useWorkspace();
   const send = useSend();
   const toast = useToast();
   const install = useInstall();
+  const signOut = useSignOut();
   const [name, setName] = useState(company.name);
   const [currency, setCurrency] = useState(company.currency);
   const [open, setOpen] = useState<"password" | "renew" | null>(null);
@@ -26,9 +27,9 @@ export function Settings() {
     <>
       <header className="page-head"><h1>{t("settings")}</h1></header>
       <div className="section-stack">
-        <section className="panel section"><LanguageChoice />{install && <Button icon="download" onClick={install}>{t("install_app")}</Button>}{!support && <Button icon="key" onClick={() => setOpen("password")}>{t("change_password")}</Button>}</section>
+        <section className="panel section"><LanguageChoice />{install && <Button icon="download" onClick={install}>{t("install_app")}</Button>}{!support && <Button icon="key" onClick={() => setOpen("password")}>{t("change_password")}</Button>}{!support && <Button icon="signout" onClick={signOut}>{t("signout")}</Button>}</section>
         {manager && <>
-          <section className="panel section"><h2>{t("subscription")}</h2><p>{t("ends_on", { date: dayOf(company.expires_at), days: days(daysUntil(company.expires_at)) })}</p>{!support && <Button icon="codes" onClick={() => setOpen("renew")}>{t("renew_with_code")}</Button>}</section>
+          <section className="panel section"><h2>{t("subscription")}</h2><p>{ends(company.expires_at)}</p>{!support && <Button icon="codes" onClick={() => setOpen("renew")}>{t("renew_with_code")}</Button>}</section>
           <form className="panel section" onSubmit={(e) => { e.preventDefault(); void job.go(); }}>
             <h2>{t("company")}</h2>
             <dl className="facts"><dt>{t("company_id")}</dt><dd className="code">{company.slug}</dd></dl>
@@ -61,10 +62,9 @@ export function ChangePassword({ onClose }: { onClose: () => void }) {
     toast(t("password_set"));
   }, onClose);
   return (
-    <Dialog title={t("change_password")} onClose={onClose} onSubmit={job.go} actions={<Button type="submit" look="main" busy={job.busy}>{t("save")}</Button>}>
+    <Dialog title={t("change_password")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<Button type="submit" look="main" busy={job.busy}>{t("save")}</Button>}>
       <PasswordField label={t("current_password")} value={old} onChange={setOld} autoComplete="current-password" />
       <PasswordField label={t("new_password")} help={t("password_help")} value={pass} onChange={setPass} autoComplete="new-password" />
-      {job.error && <Problem text={job.error} />}
     </Dialog>
   );
 }

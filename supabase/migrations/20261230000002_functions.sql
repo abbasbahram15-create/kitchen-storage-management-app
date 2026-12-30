@@ -845,7 +845,7 @@ end $$;
 -- Codes -------------------------------------------------------------------------
 create function app.clean_code(t text) returns text
 language sql immutable set search_path = '' as $$
-  select regexp_replace(upper(coalesce(t, '')), '[^A-Z0-9]', '', 'g')
+  select regexp_replace(upper(translate(coalesce(t, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')), '[^A-Z0-9]', '', 'g')
 $$;
 
 -- Returns the code row locked, or fails saying why it cannot be used.

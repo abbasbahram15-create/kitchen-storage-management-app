@@ -3,7 +3,7 @@ import type { Item, Unit } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { parseAmount, tidy } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
-import { Button, Choice, Confirm, Dialog, Empty, NumberField, Problem, Show, TextField, fold, useJob, useToast } from "../ui/kit";
+import { Button, Choice, Confirm, Dialog, Empty, NumberField, Show, TextField, fold, isKey, useJob, useToast } from "../ui/kit";
 import { Icon, Pan } from "../ui/icons";
 
 /** Low at the level the manager set, or at 15% of what was there after the last delivery. */
@@ -58,7 +58,7 @@ export function Available() {
 }
 
 function ItemForm({ item, onClose }: { item: Item; onClose: () => void }) {
-  const { t, money } = useI18n();
+  const { t, money, qty } = useI18n();
   const { company } = useWorkspace();
   const send = useSend();
   const toast = useToast();
@@ -66,14 +66,16 @@ function ItemForm({ item, onClose }: { item: Item; onClose: () => void }) {
   const [unit, setUnit] = useState<Unit>(item.unit);
   const [low, setLow] = useState(item.low_level == null ? "" : tidy(item.low_level));
   const [deleting, setDeleting] = useState(false);
-  const job = useJob(async () => { await send("update_item", { p_id: item.id, p_name: name, p_unit: unit, p_low: low.trim() ? parseAmount(low) : null }); toast(t("saved")); }, onClose);
+  const update = async (p_relabel: boolean) => { await send("update_item", { p_id: item.id, p_name: name, p_unit: unit, p_low: low.trim() ? parseAmount(low) ?? -1 : null, p_relabel }); toast(t("saved")); };
+  const job = useJob(() => update(false), onClose);
+  const amount = item.received ?? 0;
+  if (isKey(job.raw, "err.unit_used")) return <Confirm title={t("unit_title", { name: item.name })} text={t("unit_text", { a: qty(amount, item.unit), b: qty(amount, unit) })} action={t("unit_change")} run={() => update(true)} onClose={onClose} />;
   if (deleting) return <Confirm title={t("delete_item")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_item", { p_id: item.id })} onClose={onClose} />;
   return (
-    <Dialog title={t("edit_item")} onClose={onClose} onSubmit={job.go} actions={<><Button className="start" look="quiet" icon="trash" onClick={() => setDeleting(true)}>{t("delete")}</Button><Button type="submit" look="main" busy={job.busy}>{t("save")}</Button></>}>
+    <Dialog title={t("edit_item")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<><Button className="start" look="quiet" icon="trash" onClick={() => setDeleting(true)}>{t("delete")}</Button><Button type="submit" look="main" busy={job.busy}>{t("save")}</Button></>}>
       <TextField label={t("item_name")} value={name} maxLength={80} onChange={setName} />
       <Choice label={t("measured_in")} value={unit} onChange={setUnit} options={[{ value: "kg", label: t("unit_kg") }, { value: "piece", label: t("unit_piece") }]} />
-      <NumberField label={t("low_level")} suffix={t(unit)} value={low} onChange={setLow} help={item.avg_cost !== undefined && item.avg_cost > 0 ? t("avg_price", { n: `${money(item.avg_cost, company.currency, true)}${t(item.unit === "kg" ? "per_kg" : "per_piece")}` }) : undefined} />
-      {job.error && <Problem text={job.error} />}
+      <NumberField exact label={t("low_level")} suffix={t(unit)} value={low} onChange={setLow} help={item.avg_cost !== undefined && item.avg_cost > 0 ? t("avg_price", { n: `${money(item.avg_cost, company.currency, true)}${t(item.unit === "kg" ? "per_kg" : "per_piece")}` }) : undefined} />
     </Dialog>
   );
 }

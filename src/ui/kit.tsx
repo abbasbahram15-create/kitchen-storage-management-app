@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { useQueryClient } from "@tanstack/react-query";
 import { AppError, MEALS, type Meal } from "../lib/api";
 import { useI18n, type I18n } from "../lib/i18n";
-import { addDays, isoDay, parseNumber, tidy, unclear, useOnline } from "../lib/tools";
+import { addDays, isoDay, parseNumber, tidy, unclear, useOnline, useToday } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { Icon, type IconName } from "./icons";
 
@@ -28,19 +28,21 @@ export function IconButton({ icon, label, ...rest }: { icon: IconName; label: st
 }
 
 // Fields ------------------------------------------------------------------------
-export function Field({ label, help, error, children }: { label: string; help?: ReactNode; error?: string; children: (id: string) => ReactNode }) {
+interface Told { "aria-invalid"?: boolean; "aria-describedby"?: string }
+export function Field({ label, help, error, children }: { label: string; help?: ReactNode; error?: string; children: (id: string, told: Told) => ReactNode }) {
   const id = useId();
+  const told = error ? { "aria-invalid": true, "aria-describedby": `${id}-n` } : help ? { "aria-describedby": `${id}-n` } : {};
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      {children(id)}
-      {error ? <p className="field-error">{error}</p> : help && <p className="field-help">{help}</p>}
+      {children(id, told)}
+      {error ? <p className="field-error" id={`${id}-n`}>{error}</p> : help && <p className="field-help" id={`${id}-n`}>{help}</p>}
     </div>
   );
 }
 type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value"> & { label: string; help?: ReactNode; error?: string; value: string; onChange: (v: string) => void };
 export function TextField({ label, help, error, onChange, ...rest }: TextProps) {
-  return <Field label={label} help={help} error={error}>{(id) => <input id={id} autoComplete="off" {...rest} onChange={(e) => onChange(e.target.value)} />}</Field>;
+  return <Field label={label} help={help} error={error}>{(id, told) => <input id={id} {...told} autoComplete="off" {...rest} onChange={(e) => onChange(e.target.value)} />}</Field>;
 }
 /** Numbers as text, so phones show the number pad and Arabic digits work. */
 export function NumberField({ suffix, whole, exact, ...rest }: TextProps & { suffix?: string; whole?: boolean; /** Read with parseAmount: 1,250 is asked about, not guessed. */ exact?: boolean }) {
@@ -49,9 +51,9 @@ export function NumberField({ suffix, whole, exact, ...rest }: TextProps & { suf
   const asks = exact && unclear(input.value) && t("comma_unclear", { a: tidy(parseNumber(input.value)!), b: tidy(parseNumber(input.value)! / 1000) });
   return (
     <Field label={label} help={help} error={asks || error}>
-      {(id) => (
+      {(id, told) => (
         <div className="with-suffix">
-          <input id={id} inputMode={whole ? "numeric" : "decimal"} autoComplete="off" dir="ltr" {...input}
+          <input id={id} {...told} inputMode={whole ? "numeric" : "decimal"} autoComplete="off" dir="ltr" {...input}
             onChange={(e) => (e.target.value === "" || /^[\d٠-٩۰-۹.,،٫٬\s]*$/.test(e.target.value)) && onChange(e.target.value)} />
           {suffix && <span>{suffix}</span>}
         </div>
@@ -64,10 +66,10 @@ export function PasswordField({ onChange, label, help, error, extra, ...rest }: 
   const [shown, setShown] = useState(false);
   return (
     <Field label={label} help={help} error={error}>
-      {(id) => (
+      {(id, told) => (
         <>
           <div className="with-suffix">
-            <input id={id} type={shown ? "text" : "password"} dir="ltr" autoCapitalize="none" spellCheck={false} {...rest} onChange={(e) => onChange(e.target.value)} />
+            <input id={id} {...told} type={shown ? "text" : "password"} dir="ltr" autoCapitalize="none" spellCheck={false} {...rest} onChange={(e) => onChange(e.target.value)} />
             <IconButton icon={shown ? "eye-off" : "eye"} label={t(shown ? "hide_password" : "show_password")} onClick={() => setShown(!shown)} />
           </div>
           {extra}
@@ -77,7 +79,11 @@ export function PasswordField({ onChange, label, help, error, extra, ...rest }: 
   );
 }
 export function DateField({ label, value, onChange, future }: { label: string; value: string; onChange: (v: string) => void; future?: boolean }) {
-  return <Field label={label}>{(id) => <input id={id} type="date" required value={value} {...(future ? { min: isoDay() } : { max: isoDay() })} onChange={(e) => e.target.value && onChange(e.target.value)} />}</Field>;
+  const { t } = useI18n();
+  const today = useToday();
+  // Typing a date can get past the calendar's limits.
+  const wrong = future ? value < today && t("err.redeem_by") : value > today && t("err.date");
+  return <Field label={label} error={wrong || undefined}>{(id, told) => <input id={id} {...told} type="date" required value={value} {...(future ? { min: today } : { max: today })} onChange={(e) => e.target.value && onChange(e.target.value)} />}</Field>;
 }
 export function SelectField({ label, help, value, onChange, children }: { label: string; help?: ReactNode; value: string; onChange: (v: string) => void; children: ReactNode }) {
   return <Field label={label} help={help}>{(id) => <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>{children}</select>}</Field>;
@@ -104,29 +110,37 @@ export function MealChoice({ value, onChange }: { value: Meal; onChange: (m: Mea
 /** Breakfast in the morning, lunch until late afternoon, dinner after. */
 export const likelyMeal = (): Meal => { const h = new Date().getHours(); return h < 11 ? "breakfast" : h < 17 ? "lunch" : "dinner"; };
 
-/** Type to search; the list opens under the field. `other` offers what was typed when nothing matches exactly. */
-export function Combo<T extends { name: string }>({ label, value, onText, onPick, options, detail, other, empty, placeholder, error, autoFocus }: {
+/** Type to search; the list opens under the field. `free` takes any name, and `other` says what a new one does. */
+export function Combo<T extends { name: string }>({ label, value, onText, onPick, options, detail, free, other, empty, placeholder, error }: {
   label: string; value: string; onText: (v: string) => void; onPick: (o: T) => void; options: T[];
-  detail?: (o: T) => ReactNode; other?: (typed: string) => string; empty?: string; placeholder?: string; error?: string; autoFocus?: boolean;
+  detail?: (o: T) => ReactNode; free?: boolean; other?: (typed: string) => string; empty?: string; placeholder?: string; error?: string;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [at, setAt] = useState(0);
+  const [moved, setMoved] = useState<number | null>(null);
   const list = useId();
   const q = fold(value);
-  const exact = options.some((o) => fold(o.name) === q);
-  const found = useMemo(() => (exact || !q ? options : options.filter((o) => fold(o.name).includes(q))).slice(0, 50), [options, q, exact]);
-  const pick = (o: T) => { onPick(o); setOpen(false); };
-  const note = found.length ? null : q ? (other ? other(value.trim()) : empty) : options.length ? null : empty;
+  // The very item that was typed comes first, then the ones that contain it.
+  const [exact, found, all] = useMemo(() => {
+    const same = q ? options.filter((o) => fold(o.name) === q) : [];
+    const rest = options.filter((o) => !same.includes(o) && (same.length > 0 || fold(o.name).includes(q)));
+    return [same.length > 0, [...same, ...rest].slice(0, 50), same.length + rest.length];
+  }, [options, q]);
+  // In a field that takes new names, Enter keeps what was typed unless the person chose with the arrows.
+  const at = moved ?? (exact || !free ? 0 : -1);
+  const pick = (o: T) => { onPick(o); setMoved(null); setOpen(false); };
+  const note = found.length ? (all > found.length ? t("more_items") : null) : q ? (other ? other(value.trim()) : empty) : options.length ? null : empty;
+  useEffect(() => { if (open && moved !== null) document.getElementById(`${list}-${moved}`)?.scrollIntoView({ block: "nearest" }); }, [open, moved, list]);
   return (
     <Field label={label} error={error}>
-      {(id) => (
+      {(id, told) => (
         <div className="combo" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
-          <input id={id} role="combobox" aria-expanded={open} aria-controls={list} aria-activedescendant={open && found[at] ? `${list}-${at}` : undefined} autoComplete="off" autoFocus={autoFocus} placeholder={placeholder} value={value} maxLength={80}
-            onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
-            onChange={(e) => { onText(e.target.value); setAt(0); setOpen(true); }}
+          <input id={id} {...told} role="combobox" aria-expanded={open} aria-controls={list} aria-activedescendant={open && found[at] ? `${list}-${at}` : undefined} autoComplete="off" placeholder={placeholder} value={value} maxLength={80}
+            onClick={() => setOpen(true)}
+            onChange={(e) => { onText(e.target.value); setMoved(null); setOpen(true); }}
             onKeyDown={(e) => {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setOpen(true); setAt((a) => Math.max(0, Math.min(found.length - 1, a + (e.key === "ArrowDown" ? 1 : -1)))); }
-              else if (e.key === "Enter" && open && found[at] && q) { e.preventDefault(); pick(found[at]); }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setOpen(true); if (open) setMoved(Math.max(0, Math.min(found.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))); }
+              else if (e.key === "Enter" && open && q) { e.preventDefault(); if (found[at]) pick(found[at]); else setOpen(false); }
               else if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); }
             }} />
           {open && (found.length > 0 || note) && (
@@ -150,24 +164,44 @@ export const fold = (s: string) => s.normalize("NFKC").toLowerCase()
   .replace(/[\u0649\u06CC]/g, "\u064A").replace(/\u0629/g, "\u0647").replace(/\u06A9/g, "\u0643").replace(/\s+/g, " ").trim();
 
 // Dialogs -----------------------------------------------------------------------
-export function Dialog({ title, onClose, children, actions, onSubmit, wide }: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; onSubmit?: () => void; wide?: boolean }) {
+/** `error` is what went wrong with the whole form. It sits above the buttons, where it is always in view. */
+export function Dialog({ title, onClose, children, actions, onSubmit, wide, error }: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; onSubmit?: () => void; wide?: boolean; error?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const { t } = useI18n();
-  useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close(); }, []);
-  const body = <><div className="dialog-body">{children}</div>{actions && <footer>{actions}</footer>}</>;
+  useEffect(() => {
+    const d = ref.current!;
+    d.showModal();
+    // Start at the first field. On a phone that would throw the keyboard over the form, so only the dialog is announced.
+    const first = d.querySelector<HTMLInputElement>(".dialog-body :is(input, select, textarea):not(:disabled)");
+    const field = first?.type === "radio" ? d.querySelector<HTMLElement>(`input[name="${CSS.escape(first.name)}"]:checked`) ?? first : first;
+    (field && matchMedia("(pointer: fine)").matches ? field : d).focus();
+    return () => d.close();
+  }, []);
+  const submit = () => {
+    onSubmit!();
+    // Once the fields have said what is wrong with them, go to the first one.
+    setTimeout(() => ref.current?.querySelector<HTMLElement>('.field [aria-invalid="true"]')?.focus());
+  };
+  const body = <><div className="dialog-body">{children}</div>{(actions || error) && <footer>{error && <Problem text={error} />}{actions}</footer>}</>;
   return (
-    <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} tabIndex={-1} onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <header><h2>{title}</h2><IconButton icon="close" label={t("close")} onClick={onClose} /></header>
-      {onSubmit ? <form noValidate onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{body}</form> : body}
+      {onSubmit ? <form noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>{body}</form> : body}
     </dialog>
   );
 }
+/** The reply to a save was lost, then the form was changed and saved again. The first one is in the books. */
+export function AlreadySaved({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  return <Dialog title={t("sent_title")} onClose={onClose} actions={<Button look="main" onClick={onClose}>{t("close")}</Button>}><p>{t("sent_text")}</p></Dialog>;
+}
+export const isKey = (e: unknown, key: string) => e instanceof AppError && e.key === key;
 export function Confirm({ title, text, action, look = "danger", keep, run, onClose }: { title: string; text: string; action: string; look?: "danger" | "main"; keep?: string; run: () => Promise<unknown>; onClose: () => void }) {
   const { t } = useI18n();
   const job = useJob(run, onClose);
   return (
-    <Dialog title={title} onClose={onClose} actions={<><Button onClick={onClose}>{keep ?? t("cancel")}</Button><Button look={look} busy={job.busy} onClick={job.go}>{action}</Button></>}>
-      <p>{text}</p>{job.error && <Problem text={job.error} />}
+    <Dialog title={title} onClose={onClose} error={job.error} actions={<><Button onClick={onClose}>{keep ?? t("cancel")}</Button><Button look={look} busy={job.busy} onClick={job.go}>{action}</Button></>}>
+      <p>{text}</p>
     </Dialog>
   );
 }
@@ -190,6 +224,8 @@ export function useJob(run: () => Promise<unknown>, done?: () => void) {
       return true;
     } catch (e) {
       if (!(e instanceof AppError)) console.error(e);
+      // Someone else was quicker, or an earlier try did arrive: show how things stand.
+      if (isKey(e, "err.sent_before") || isKey(e, "err.changed") || isKey(e, "err.missing")) client.invalidateQueries();
       setRaw(e);
       return false;
     } finally { running.current = false; setBusy(false); }
@@ -232,6 +268,12 @@ export function rangeOf(kind: string): Range {
   if (kind === "month") return { kind, from: to.slice(0, 8) + "01", to };
   if (kind === "last") { const end = addDays(to.slice(0, 8) + "01", -1); return { kind, from: end.slice(0, 8) + "01", to: end }; }
   return { kind, from: addDays(to, kind === "30" ? -29 : -6), to };
+}
+/** The chosen period. "7 days" keeps meaning the last seven days on a screen left open overnight. */
+export function useRange(kind: string): [Range, (r: Range) => void] {
+  const today = useToday();
+  const [value, set] = useState(() => rangeOf(kind));
+  return [useMemo(() => (value.kind === "custom" ? value : rangeOf(value.kind)), [value, today]), set]; // eslint-disable-line
 }
 export function RangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
   const { t } = useI18n();

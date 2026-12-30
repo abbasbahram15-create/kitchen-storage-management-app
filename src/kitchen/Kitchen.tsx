@@ -66,7 +66,7 @@ export function Kitchen({ workspace: w, unread = 0, notice, onLeave }: { workspa
         <main className="main">
           <OfflineBar />
           {notice && <p className="bar">{notice}</p>}
-          {w.manager && !w.support && left <= 7 && <p className="bar">{t("ending_soon", { days: days(left) })}</p>}
+          {w.manager && !w.support && left <= 7 && <p className="bar">{t("ending_soon", { days: days(left, true) })}</p>}
           <Suspense fallback={<div className="page"><Loading /></div>}>
             <Routes>
               {tabs.map((x) => <Route key={x.path} path={x.path} element={<div className="page">{x.page}</div>} />)}

@@ -1,11 +1,11 @@
-import { useState } from "react";
+import type { CSSProperties } from "react";
 import { Link } from "react-router";
 import { MEALS, type Item, type Report } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { saveFile } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
 import { Bars, Columns, Figure } from "../ui/charts";
-import { Button, Empty, Problem, RangePicker, Show, rangeOf, useJob, useToast } from "../ui/kit";
+import { Button, Empty, Problem, RangePicker, Show, useJob, useRange, useToast } from "../ui/kit";
 import { StockTag, stockState } from "./Available";
 import { Row } from "./shared";
 
@@ -26,7 +26,7 @@ export function Overview() {
   const { company, base, perms } = useWorkspace();
   const send = useSend();
   const toast = useToast();
-  const [range, setRange] = useState(() => rangeOf("30"));
+  const [range, setRange] = useRange("30");
   const query = useList<Report>("report", { p_from: range.from, p_to: range.to });
   const items = useList<Item[]>("list_items", {}, perms.available > 0).data ?? [];
   const cash = (n: number) => money(n, company.currency);
@@ -50,14 +50,13 @@ export function Overview() {
           const nothing = !r.received && !r.used && !ate;
           const who = [{ label: t("customers_n"), value: r.customers }, { label: t("employees"), value: r.employees }, { label: t("contractors"), value: r.workers }];
           const perMeal = MEALS.map((m) => ({ m, ...(r.meals[m] ?? { people: 0, cost: 0 }) })).filter((x) => x.people > 0);
+          const kpis = [["cost_person", ate ? cash(r.used / ate) : "–"], ["people_fed", number(ate)], ["food_cost", cash(r.used)], ["spent", cash(r.received)], ["stock_value", cash(r.stock_value)]] as const;
           return (
             <>
-              <dl className="kpis">
-                <div><dt>{t("cost_person")}</dt><dd>{ate ? cash(r.used / ate) : "–"}</dd></div>
-                <div><dt>{t("people_fed")}</dt><dd>{number(ate)}</dd></div>
-                <div><dt>{t("food_cost")}</dt><dd>{cash(r.used)}</dd></div>
-                <div><dt>{t("spent")}</dt><dd>{cash(r.received)}</dd></div>
-                <div><dt>{t("stock_value")}</dt><dd>{cash(r.stock_value)}</dd></div>
+              <dl className={`kpis${kpis.some(([, text]) => text.length > 13) ? " long" : ""}`}>
+                {kpis.map(([word, text]) =>
+                  // The figure is sized by its length, so a long amount stays whole on one line.
+                  <div key={word}><dt>{t(word)}</dt><dd style={{ "--letters": text.length } as CSSProperties}>{text}</dd></div>)}
               </dl>
               {nothing ? <div className="panel"><Empty title={t("overview_empty")} text={t("overview_empty_text")} /></div> : (
                 <div className="figures">

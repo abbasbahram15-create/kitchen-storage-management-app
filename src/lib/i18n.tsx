@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { daysUntil } from "./tools";
 import { words, type Word } from "./words";
 
 export type Lang = "en" | "ar";
@@ -18,22 +19,33 @@ function build(lang: Lang) {
   const locale = lang === "ar" ? "ar-u-nu-latn-ca-gregory" : "en-GB";
   const rules = new Intl.PluralRules(lang);
   const at = lang === "ar" ? 1 : 0;
-  const t = (key: Word, vars?: Vars) =>
-    words[key][at].replace(/\{(\w+)\}/g, (_, k) => String(vars?.[k] ?? ""));
+  // A name in the other script is fenced off, or it would drag the words around it out of order.
+  const other = lang === "ar" ? /^[^\u0590-\u08FF]*[A-Za-z][^\u0590-\u08FF]*$/ : /[\u0590-\u08FF]/;
+  const fence = (v: string | number) => (typeof v === "string" && other.test(v) ? `\u2068${v}\u2069` : String(v));
+  const t = (key: Word, vars?: Vars) => words[key][at].replace(/\{(\w+)\}/g, (_, k) => fence(vars?.[k] ?? ""));
   const number = (n: number, max = 3) => new Intl.NumberFormat(locale, { maximumFractionDigits: max }).format(n);
   const day = (iso: string, opts: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(locale, { ...opts, timeZone: "UTC" }).format(new Date(iso + "T00:00:00Z"));
+  const days = (n: number, after = false) =>
+    (after && lang === "ar" && n === 2 ? "يومين" : DAYS[lang][rules.select(n)] ?? DAYS[lang].other!).replace("{n}", number(n));
+  const dayOf = (stamp: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(new Date(stamp));
+  const own = (currency: string) => new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
   return {
-    lang, locale, t, number,
+    lang, locale, t, number, fence,
     dir: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr",
     has: (key: string): key is Word => key in words,
-    days: (n: number) => (DAYS[lang][rules.select(n)] ?? DAYS[lang].other!).replace("{n}", number(n)),
+    /** `after` a word such as "in" or "add", where Arabic changes the ending of "two days". */
+    days,
+    /** When a subscription ends or ended. */
+    ends: (stamp: string) => { const left = daysUntil(stamp); return left > 0 ? t("ends_on", { date: dayOf(stamp), days: days(left) }) : t("ended_on", { date: dayOf(stamp) }); },
     /** 12.5 kg, 30 pcs */
-    qty: (n: number, unit: string) => `${number(n)} ${t(unit === "piece" ? "piece" : "kg")}`,
+    qty: (n: number, unit: string) => `${number(n)} ${t(unit !== "piece" ? "kg" : rules.select(n) === "few" ? "pieces" : "piece")}`,
     /** Joins short facts on one line. */
     comma: lang === "ar" ? "، " : ", ",
     /** How many decimals a price is kept to: two, or three for the likes of the Kuwaiti dinar. */
-    places: (currency: string) => Math.max(2, new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2),
+    places: (currency: string) => Math.max(2, own(currency)),
+    /** How many decimals the currency is shown with: none for the Iraqi dinar, two for the dollar. */
+    decimals: own,
     /** Money, with a third decimal when the amount is a small price per unit. */
     money: (n: number, currency: string, unitPrice = false) => {
       const latin = !ARABIC_SYMBOL.has(currency);
@@ -48,7 +60,7 @@ function build(lang: Lang) {
     dateShort: (iso: string) => day(iso, { day: "numeric", month: "short" }),
     dateLong: (iso: string) => day(iso, { weekday: "long", day: "numeric", month: "long" }),
     when: (stamp: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(stamp)),
-    dayOf: (stamp: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(new Date(stamp)),
+    dayOf,
   };
 }
 

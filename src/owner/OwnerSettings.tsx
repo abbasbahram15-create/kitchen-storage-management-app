@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppError, call, supabase, type Config } from "../lib/api";
 import { useI18n } from "../lib/i18n";
+import { digits } from "../lib/tools";
 import { ChangePassword, LanguageChoice } from "../kitchen/Settings";
 import { Button, Dialog, Field, NumberField, Problem, TextField, useJob, useToast } from "../ui/kit";
 
@@ -24,8 +25,8 @@ export function OwnerSettings({ config }: { config: Config }) {
         </section>
         <form className="panel section" onSubmit={(e) => { e.preventDefault(); void job.go(); }}>
           <h2>{t("contact_details")}</h2><p className="soft">{t("contact_details_text")}</p>
-          <TextField label={t("whatsapp")} help={t("whatsapp_help")} inputMode="tel" dir="ltr" value={f.whatsapp} onChange={(v) => set("whatsapp")(v.replace(/\D/g, "").slice(0, 15))} />
-          <TextField label={t("phone")} inputMode="tel" dir="ltr" value={f.phone} onChange={set("phone")} maxLength={25} />
+          <TextField label={t("whatsapp")} help={t("whatsapp_help")} inputMode="tel" dir="ltr" value={f.whatsapp} onChange={(v) => set("whatsapp")(digits(v).replace(/\D/g, "").slice(0, 15))} />
+          <TextField label={t("phone")} inputMode="tel" dir="ltr" value={f.phone} onChange={(v) => set("phone")(digits(v))} maxLength={25} />
           <TextField label={t("email")} type="email" dir="ltr" value={f.email} onChange={set("email")} maxLength={120} />
           <div className="pair"><NumberField label={t("monthly_price")} value={f.price_month} onChange={set("price_month")} /><NumberField label={t("yearly_price")} value={f.price_year} onChange={set("price_year")} /></div>
           <Field label={t("notice")} help={t("notice_help")}>{(id) => <textarea id={id} value={f.notice} maxLength={300} onChange={(e) => set("notice")(e.target.value)} />}</Field>
@@ -55,16 +56,15 @@ function SetUp({ onClose }: { onClose: () => void }) {
     },
   });
   const job = useJob(async () => {
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: enrol.data!.id, code: code.replace(/\D/g, "") });
+    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: enrol.data!.id, code: digits(code).replace(/\D/g, "") });
     if (error) throw new AppError("err.auth_code");
   }, onClose);
   return (
-    <Dialog title={t("auth_setup")} onClose={onClose} onSubmit={job.go} actions={<Button type="submit" look="main" busy={job.busy} disabled={!enrol.data}>{t("verify")}</Button>}>
+    <Dialog title={t("auth_setup")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<Button type="submit" look="main" busy={job.busy} disabled={!enrol.data}>{t("verify")}</Button>}>
       <p>{t("auth_scan")}</p>
       {enrol.data && <><img src={enrol.data.totp.qr_code} alt="" width={200} height={200} style={{ justifySelf: "center", background: "#fff" }} /><p>{t("auth_key")}: <span className="code" style={{ overflowWrap: "anywhere" }}>{enrol.data.totp.secret}</span></p></>}
       {enrol.error && <Problem text={t("err.unknown")} />}
       <TextField label={t("auth_code")} value={code} onChange={setCode} inputMode="numeric" autoComplete="one-time-code" dir="ltr" maxLength={7} />
-      {job.error && <Problem text={job.error} />}
     </Dialog>
   );
 }

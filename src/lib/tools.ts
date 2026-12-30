@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
-const latin = (text: string) => text.trim()
+/** Arabic and Persian digits as 0-9, for codes and names the server only knows that way. */
+export const digits = (text: string) => text
   .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
-  .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+  .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+const latin = (text: string) => digits(text.trim())
   .replace(/٫/g, ".").replace(/،/g, ",").replace(/[\u00a0\u202f]/g, " ");
 
 /** Reads numbers however they are typed: 1,250.5 or ١٢٥٠٫٥, and 2,5 as two and a half. Empty or nonsense gives null. */
@@ -21,12 +23,21 @@ export const tidy = (n: number, decimals = 3) => String(Number(n.toFixed(decimal
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const isoDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** Today's date, which moves on by itself on a screen left open past midnight. */
+export const useToday = () => useSyncExternalStore((tell) => {
+  const timer = setInterval(tell, 20_000);
+  document.addEventListener("visibilitychange", tell);
+  return () => { clearInterval(timer); document.removeEventListener("visibilitychange", tell); };
+}, () => isoDay());
 export function addDays(iso: string, n: number) {
   const d = new Date(iso + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
 export const daysUntil = (stamp: string) => Math.max(0, Math.ceil((Date.parse(stamp) - Date.now()) / 864e5));
+
+/** One number for one save. Sent again with the same save after a lost reply, so the server does it once. */
+export const newSend = () => crypto.randomUUID();
 
 /** A form that survives closing it by accident and the forced update. Cleared on save and on sign out.
  *  The date and meal of an earlier day are not brought back, or today's food would land on the wrong day. */
@@ -46,6 +57,12 @@ export function useDraft<T extends { on: string }>(name: string, empty: () => T)
   }), [key]);
   const clear = (keep?: Partial<T>) => { sessionStorage.removeItem(key); setValue({ ...empty(), ...keep }); };
   return [value, change, clear];
+}
+/** Text that survives closing the page and the forced update. */
+export function useKept(name: string): [string, (v: string) => void] {
+  const key = `draft-${name}`;
+  const [value, setValue] = useState(() => sessionStorage.getItem(key) ?? "");
+  return [value, (v) => { setValue(v); if (v) sessionStorage.setItem(key, v); else sessionStorage.removeItem(key); }];
 }
 export const clearDrafts = () => Object.keys(sessionStorage).filter((k) => k.startsWith("draft-")).forEach((k) => sessionStorage.removeItem(k));
 

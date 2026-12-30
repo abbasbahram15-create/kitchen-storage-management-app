@@ -43,7 +43,7 @@ export function Landing({ config }: { config?: Config }) {
           </div>
         </section>
       </main>
-      <section className="start">
+      <section className="land-start">
         <div><h2>{t("how_title")}</h2><ol className="steps"><li>{t("how_1")}</li><li>{t("how_2")}</li><li>{t("how_3")}</li></ol></div>
         {config && (config.whatsapp || config.phone || config.email) && <div><h2>{t("contact_us")}</h2><Contacts config={config} /></div>}
       </section>

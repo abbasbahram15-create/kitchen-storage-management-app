@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { signIn, signInAddress } from "../lib/api";
 import { useI18n } from "../lib/i18n";
+import { digits } from "../lib/tools";
 import { Button, OfflineBar, PasswordField, Problem, TextField, useJob } from "../ui/kit";
 import { Icon, Logo } from "../ui/icons";
 import { LanguageButton } from "./Contacts";
@@ -24,8 +25,8 @@ export function SignIn({ owner }: { owner?: boolean }) {
   const [pass, setPass] = useState("");
   const job = useJob(async () => {
     if (owner) return signIn(name.trim(), pass, "err.owner_login");
-    await signIn(signInAddress(name, slug), pass, "err.login");
-    localStorage.setItem("company", slug.trim().toLowerCase());
+    await signIn(signInAddress(digits(name), digits(slug)), pass, "err.login");
+    localStorage.setItem("company", digits(slug).trim().toLowerCase());
   }, () => go(owner ? "/admin" : "/", { replace: true }));
   const plain = { autoCapitalize: "none", autoCorrect: "off", spellCheck: false, dir: "ltr" as const, required: true };
   return (
@@ -38,7 +39,7 @@ export function SignIn({ owner }: { owner?: boolean }) {
         {job.error && <Problem text={job.error} />}
         <Button type="submit" look="main" busy={job.busy}>{t("signin")}</Button>
       </form>
-      {!owner && <><p className="soft">{t("signin_help")}</p><p className="gate-foot">{t("have_code")} <Link to="/start">{t("enter_code")}</Link></p></>}
+      {!owner && <><p className="soft">{t("signin_help")} {t("signin_renew")}</p><p className="gate-foot">{t("have_code")} <Link to="/start">{t("enter_code")}</Link></p></>}
     </Gate>
   );
 }

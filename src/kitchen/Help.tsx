@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { call, type HelpMessage } from "../lib/api";
 import { useI18n } from "../lib/i18n";
+import { useKept } from "../lib/tools";
 import { Button, Field, Problem, Show, useJob } from "../ui/kit";
 
 export function Help() {
@@ -10,11 +11,11 @@ export function Help() {
 }
 export function HelpChat() {
   const query = useQuery({ queryKey: ["help_list"], queryFn: () => call<HelpMessage[]>("help_list"), refetchInterval: 20_000 });
-  return <Chat query={query} mine={(m) => !m.from_support} send={(p_body) => call("help_send", { p_body })} />;
+  return <Chat name="help" query={query} mine={(m) => !m.from_support} send={(p_body) => call("help_send", { p_body })} />;
 }
-export function Chat({ query, mine, send, other }: { query: { data?: HelpMessage[]; error: unknown; refetch: () => unknown }; mine: (m: HelpMessage) => boolean; send: (body: string) => Promise<unknown>; other?: string }) {
+export function Chat({ name, query, mine, send, other }: { name: string; query: { data?: HelpMessage[]; error: unknown; refetch: () => unknown }; mine: (m: HelpMessage) => boolean; send: (body: string) => Promise<unknown>; other?: string }) {
   const { t, when, comma } = useI18n();
-  const [body, setBody] = useState("");
+  const [body, setBody] = useKept(name);
   const end = useRef<HTMLUListElement>(null);
   const job = useJob(() => send(body), () => setBody(""));
   const count = query.data?.length ?? 0;

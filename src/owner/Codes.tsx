@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AppError, call, type LicenceCode } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { addDays, copyText, isoDay, parseNumber } from "../lib/tools";
-import { Button, Choice, Confirm, DateField, Dialog, Empty, IconButton, NumberField, Problem, Show, TextField, useJob, useToast } from "../ui/kit";
+import { Button, Choice, Confirm, DateField, Dialog, Empty, IconButton, NumberField, Show, TextField, useJob, useToast } from "../ui/kit";
 import { Length } from "./Companies";
 
 export function Codes() {
@@ -67,12 +67,11 @@ function MakeCodes({ onClose }: { onClose: () => void }) {
       </Dialog>
     );
   return (
-    <Dialog title={t("make_codes")} onClose={onClose} onSubmit={job.go} actions={<Button type="submit" look="main" busy={job.busy}>{t("make_codes")}</Button>}>
+    <Dialog title={t("make_codes")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<Button type="submit" look="main" busy={job.busy}>{t("make_codes")}</Button>}>
       <Length days={days} onChange={setDays} />
       <DateField future label={t("use_before")} value={until} onChange={setUntil} />
       <NumberField whole label={t("how_many")} value={count} onChange={setCount} />
       <TextField label={t("code_note")} value={note} maxLength={200} onChange={setNote} />
-      {job.error && <Problem text={job.error} />}
     </Dialog>
   );
 }
