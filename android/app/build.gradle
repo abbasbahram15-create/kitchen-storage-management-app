@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' version '8.13.2' }
+
+// The one site this app opens. Override with -PsiteUrl=https://...
+def siteUrl = findProperty('siteUrl') ?: 'https://axialkitchen.netlify.app'
+def signing = new Properties()
+def signingFile = rootProject.file('keystore.properties') // never committed, see CLAUDE.md
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace 'app.axialkitchen'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.axialkitchen'
+        minSdk 26
+        targetSdk 36
+        // Raise both for every new APK. The site reads versionCode and refuses anything below app.config.min_apk.
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'SITE', "\"${siteUrl}\""
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            if (signing.storeFile) {
+                storeFile rootProject.file(signing.storeFile)
+                storePassword signing.storePassword
+                keyAlias signing.keyAlias
+                keyPassword signing.storePassword
+            }
+        }
+    }
+    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'); if (signing.storeFile) signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { abortOnError true; checkDependencies false; disable 'GradleDependency', 'AndroidGradlePluginVersion', 'OldTargetApi' }
+}
+dependencies { implementation 'androidx.webkit:webkit:1.14.0' }

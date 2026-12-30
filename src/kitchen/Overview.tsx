@@ -32,8 +32,7 @@ export function Overview() {
   const cash = (n: number) => money(n, company.currency);
   const job = useJob(async () => {
     const { workbook } = await import("../lib/excel");
-    await saveFile(`AxialKitchen-${company.slug}-${range.from}-${range.to}.xlsx`, await workbook(i, company, perms, range, send));
-    toast(t("exported"));
+    if (await saveFile(`AxialKitchen-${company.slug}-${range.from}-${range.to}.xlsx`, await workbook(i, company, perms, range, send))) toast(t("exported"));
   });
   const low = items.map((x) => ({ x, s: stockState(x) })).filter((r): r is { x: Item; s: "low" | "out" } => r.s !== "ok").sort((a, b) => (a.s === b.s ? 0 : a.s === "out" ? -1 : 1));
   return (

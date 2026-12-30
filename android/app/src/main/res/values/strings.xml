@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">AxialKitchen</string>
+    <string name="offline">No internet connection. Your data is safe.</string>
+    <string name="try_again">Try again</string>
+    <string name="saved">Saved</string>
+    <string name="not_saved">The file could not be saved. Try again.</string>
+    <string name="no_app">No app on this phone can open that.</string>
+</resources>

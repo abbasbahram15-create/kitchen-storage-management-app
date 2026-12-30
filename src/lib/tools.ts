@@ -53,8 +53,8 @@ const apk = /AxialKitchenApp\/(\d+)/.exec(navigator.userAgent);
 /** Version of the Android app this page runs in, or null in a browser. */
 export const apkVersion = apk ? Number(apk[1]) : null;
 
-/** Saves a file. The Android app has no download folder of its own, so it is handed the bytes. */
-export async function saveFile(name: string, blob: Blob) {
+/** Saves a file and says whether it is done. The Android app asks where to put it, then says so itself. */
+export async function saveFile(name: string, blob: Blob): Promise<boolean> {
   if (window.AxialAndroid) {
     const data = await new Promise<string>((ok, no) => {
       const r = new FileReader();
@@ -63,13 +63,14 @@ export async function saveFile(name: string, blob: Blob) {
       r.readAsDataURL(blob);
     });
     window.AxialAndroid.postMessage(JSON.stringify({ type: "save", name, mime: blob.type, data }));
-    return;
+    return false;
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  return true;
 }
 
 export async function copyText(text: string) {

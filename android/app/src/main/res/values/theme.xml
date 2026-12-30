@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="plum">#3A1D46</color>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/plum</item>
+        <item name="android:colorAccent">#7A3E93</item>
+        <item name="android:windowBackground">@color/plum</item>
+        <item name="android:statusBarColor">@color/plum</item>
+        <item name="android:navigationBarColor">@color/plum</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
