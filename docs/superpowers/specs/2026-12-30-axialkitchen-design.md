@@ -1,0 +1,56 @@
+# AxialKitchen: design (approved 2026-12-30)
+
+## Why
+The owner sells a kitchen stock app to companies for $100 a month or $1,000 a year. Customers pay
+the owner directly and receive a code. When time runs out the app locks, the data stays, and the
+owner renews it. Managers need to see what came in, what was cooked, what is left and how many
+people ate.
+
+## Goals
+- English and Arabic (full right-to-left layout), on PC and Android (APK).
+- Owner controls every company: codes, renewals, locks, password resets, support access, messages.
+- Publishing a new version forces every open app to update before it can be used again.
+- Permissions enforced by the server, not only by hidden buttons.
+
+## Non-goals (v1)
+Offline entry, card payments in the app, Play Store listing, expiry dates, waste log, .exe installer.
+
+## Anti-goals
+- A chef seeing prices or changing a tab they have no permission for.
+- An expired company reading or writing data.
+- Stock that can go below zero.
+
+## People and permissions
+| Role | Received | Used | Available | Customers | Overview | Prices |
+|---|---|---|---|---|---|---|
+| Manager | edit | edit | edit | edit | yes | yes |
+| Storage | add | none | view | none | no | yes |
+| Chef | none | add | view | add | no | no |
+| Custom | none/view/add per tab, chosen by the manager | | | | yes/no | yes/no |
+
+Only the manager (or the owner in support mode) edits or deletes saved entries. Every change is
+written to a history the manager can read. One manager plus at most 10 active users per company.
+
+## Rules
+- **Code:** has a use-before date and a number of days. Days start when the code is used. One use.
+  A manager can also enter a new code to renew; the days are added to any time left.
+- **Received:** item, kg or piece, amount, and total cost or unit price; the other is calculated.
+  An item keeps one unit.
+- **Used:** dish, meal, date, and one or more items. Cannot exceed what is available.
+- **Available:** received minus used, per item, with a low-stock level.
+- **Cost of used food:** moving average cost, replayed in date order, so later fixes correct old costs.
+- **Customers:** per date and meal: customers, employees, and workers per contractor. Total is the sum.
+- **Overview:** money received, cost of food used, people fed, cost per person, charts, Excel export.
+- **Expired or locked:** no data is readable except the company name and status; help messages and
+  code entry still work.
+- **Update gate:** the client polls `/version.json`; the server also refuses calls from old builds.
+
+## Approaches
+1. **One online app plus a thin Android wrapper (chosen).** One codebase; updates reach everyone at once.
+2. Native Android and Windows apps: every update means a reinstall on every device.
+3. A page inside Claude: customers would need Claude accounts, and there is no APK.
+
+## How
+React + Vite static site on Netlify; Supabase (Postgres, Auth, one Edge Function). Tables sit in a
+schema the API does not expose; the app can only call permission-checked database functions.
+Android is a small Java WebView app locked to the site's address, with a bridge for saving files.
