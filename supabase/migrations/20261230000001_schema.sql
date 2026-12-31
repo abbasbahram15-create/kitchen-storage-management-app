@@ -189,8 +189,11 @@ create table app.sent (
 );
 
 -- History and help ------------------------------------------------------------
+-- `seq` gives the order and stays in the database: it counts for all companies together, so seeing it
+-- would tell one kitchen how busy the others are. The app gets `id`.
 create table app.history (
-  id bigint generated always as identity primary key,
+  seq bigint generated always as identity primary key,
+  id uuid not null unique default gen_random_uuid(),
   company_id uuid not null references app.companies (id),
   at timestamptz not null default now(),
   by_name text not null,
@@ -199,10 +202,11 @@ create table app.history (
   before jsonb,
   after jsonb
 );
-create index history_company on app.history (company_id, id desc);
+create index history_company on app.history (company_id, seq desc);
 
 create table app.help_messages (
-  id bigint generated always as identity primary key,
+  seq bigint generated always as identity primary key,
+  id uuid not null unique default gen_random_uuid(),
   company_id uuid not null references app.companies (id),
   member_id uuid not null,
   from_support boolean not null,
@@ -211,7 +215,7 @@ create table app.help_messages (
   read_at timestamptz,
   foreign key (member_id, company_id) references app.members (id, company_id)
 );
-create index help_member on app.help_messages (member_id, id);
+create index help_member on app.help_messages (member_id, seq);
 create index help_company on app.help_messages (company_id);
 
 -- Sign-in names are made-up addresses nobody can receive mail at. The sign-in service lets people

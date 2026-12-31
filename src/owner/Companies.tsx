@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { call, type OwnerCompany } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { daysUntil, newSend, parseNumber } from "../lib/tools";
+import { daysUntil, newSend, parseWhole } from "../lib/tools";
 import { Button, Choice, Confirm, Dialog, Empty, Field, NumberField, Problem, Show, fold, isKey, useJob, useToast } from "../ui/kit";
 import { useCompanies } from "./Owner";
 
@@ -77,7 +77,7 @@ function Manage({ company: c, onClose }: { company: OwnerCompany; onClose: () =>
     try { await update(by, null, null); } catch (e) { if (isKey(e, "err.sent_before")) setSend(newSend()); throw e; }
     setSend(newSend());
   };
-  const n = parseNumber(days) ?? 0;
+  const n = parseWhole(days) ?? 0;
   const add = useJob(async () => { await shift(n || 99999); toast(t("time_added")); });
   const take = useJob(async () => { await shift(-n || -99999); toast(t("time_taken")); });
   const keep = useJob(async () => { await update(0, null, note); toast(t("saved")); });

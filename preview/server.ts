@@ -24,7 +24,10 @@ let serial = 1, factors: Row[] = [];
 // Who is calling ----------------------------------------------------------------
 let session: Row | null = null;
 const listeners = new Set<(event: string, s: Row | null) => void>();
-const enter = (who: string | null) => { session = who ? { access_token: "sample", user: { id: who, email: mail(who) } } : null; };
+const enter = (who: string | null) => {
+  session = who ? { access_token: "sample", user: { id: who, email: mail(who) } } : null;
+  if (who) localStorage.setItem("axialkitchen-session", "{}"); else localStorage.removeItem("axialkitchen-session"); // the app checks that it is there
+};
 const mail = (who: string) => { const m = members.find((x) => x.id === who); return m ? `${m.username}@${companies.find((c) => c.id === m.company_id)!.slug}.axialkitchen.invalid` : owner.email; };
 const me = () => session?.user.id as string | undefined;
 const isOwner = () => me() === owner.id;
@@ -412,16 +415,18 @@ const tell = (event: string) => listeners.forEach((f) => f(event, session));
 export function createClient(_url: string, _key: string, options: Row = {}) {
   const real = options.auth?.persistSession !== false;
   return {
-    async rpc(name: string, args: Row) {
-      await wait();
-      try { return { data: copy(api[name](copy(args)) ?? null), error: null, status: 200 }; } catch (e) {
-        if (!(e instanceof Fail)) console.error(name, e);
-        return { data: null, status: 400, error: { message: (e as Error).message, details: JSON.stringify((e as Fail).vars ?? {}) } };
-      }
+    rpc(name: string, args: Row) {
+      const answer = (async () => {
+        await wait();
+        try { return { data: copy(api[name](copy(args)) ?? null), error: null, status: 200 }; } catch (e) {
+          if (!(e instanceof Fail)) console.error(name, e);
+          return { data: null, status: 400, error: { message: (e as Error).message, details: JSON.stringify((e as Fail).vars ?? {}) } };
+        }
+      })();
+      return Object.assign(answer, { setHeader: () => answer });
     },
     auth: {
       getSession: async () => ({ data: { session } }),
-      getUser: async () => ({ data: { user: session?.user ?? null } }),
       refreshSession: async () => ({ error: null }),
       onAuthStateChange(f: (event: string, s: Row | null) => void) {
         listeners.add(f); void Promise.resolve().then(() => f("INITIAL_SESSION", session));
@@ -435,7 +440,6 @@ export function createClient(_url: string, _key: string, options: Row = {}) {
         return { error: null };
       },
       async signOut({ scope }: Row = {}) { if (scope !== "others") { enter(null); tell("SIGNED_OUT"); } return { error: null }; },
-      async updateUser({ password }: Row) { passwords.set(me()!, password); return { error: null }; },
       mfa: {
         listFactors: async () => ({ data: { totp: factors.filter((f) => f.status === "verified"), all: factors } }),
         unenroll: async ({ factorId }: Row) => { factors = factors.filter((f) => f.id !== factorId); return {}; },
@@ -456,6 +460,7 @@ let newest_build = 1;
 window.fetch = async (url, init) => {
   if (String(url).startsWith("/version.json")) return Response.json({ build: newest_build });
   await wait();
+  if (String(url).includes("/auth/v1/")) { if (init?.method === "PUT") passwords.set(me()!, JSON.parse(String(init.body)).password); return Response.json({}); }
   try { return Response.json(account(JSON.parse(String(init?.body)))); } catch (e) { return Response.json({ error: (e as Error).message, detail: JSON.stringify((e as Fail).vars ?? {}) }, { status: 400 }); }
 };
 

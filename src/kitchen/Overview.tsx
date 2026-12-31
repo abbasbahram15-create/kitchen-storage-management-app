@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { saveFile } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
 import { Bars, Columns, Figure } from "../ui/charts";
-import { Button, Empty, Problem, RangePicker, Show, useJob, useRange, useToast } from "../ui/kit";
+import { Button, Empty, Problem, RangePicker, Show, useJob, useRange, useStillHere, useToast } from "../ui/kit";
 import { StockTag, stockState } from "./Available";
 import { Row } from "./shared";
 
@@ -26,12 +26,14 @@ export function Overview() {
   const { company, base, perms } = useWorkspace();
   const send = useSend();
   const toast = useToast();
+  const still = useStillHere();
   const [range, setRange] = useRange("30");
   const query = useList<Report>("report", { p_from: range.from, p_to: range.to });
   const items = useList<Item[]>("list_items", {}, perms.available > 0).data ?? [];
   const job = useJob(async () => {
     const { workbook } = await import("../lib/excel");
-    if (await saveFile(`AxialKitchen-${company.slug}-${range.from}-${range.to}.xlsx`, await workbook(i, company, perms, range, send))) toast(t("exported"));
+    const file = await workbook(i, company, perms, range, send);
+    if (still() && await saveFile(`AxialKitchen-${company.slug}-${range.from}-${range.to}.xlsx`, file)) toast(t("exported"));
   });
   const low = items.map((x) => ({ x, s: stockState(x) })).filter((r): r is { x: Item; s: "low" | "out" } => r.s !== "ok").sort((a, b) => (a.s === b.s ? 0 : a.s === "out" ? -1 : 1));
   return (

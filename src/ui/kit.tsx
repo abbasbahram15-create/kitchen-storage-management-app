@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppError, MEALS, type Meal } from "../lib/api";
 import { useI18n, type I18n } from "../lib/i18n";
-import { addDays, isoDay, parseNumber, tidy, unclear, useOnline, useToday } from "../lib/tools";
+import { addDays, isoDay, parseCash, tidy, unclear, useOnline, useToday } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { dateProblem } from "../lib/workspace";
 import { Icon, type IconName } from "./icons";
@@ -47,10 +47,10 @@ export function TextField({ label, help, error, onChange, ...rest }: TextProps) 
   return <Field label={label} help={help} error={error}>{(id, told) => <input id={id} {...told} autoComplete="off" {...rest} onChange={(e) => onChange(e.target.value)} />}</Field>;
 }
 /** Numbers as text, so phones show the number pad and Arabic digits work. */
-export function NumberField({ suffix, whole, exact, ...rest }: TextProps & { suffix?: string; whole?: boolean; /** Read with parseAmount: 1,250 is asked about, not guessed. */ exact?: boolean }) {
+export function NumberField({ suffix, whole, exact, ...rest }: TextProps & { suffix?: string; whole?: boolean; /** Read with parseAmount: 1,250 is asked about, not guessed. */ exact?: "kg" | "piece" }) {
   const { t } = useI18n();
   const { label, help, error, onChange, ...input } = rest;
-  const asks = exact && unclear(input.value) && t("comma_unclear", { a: tidy(parseNumber(input.value)!), b: tidy(parseNumber(input.value)! / 1000) });
+  const asks = exact && unclear(input.value, exact === "piece") && t("comma_unclear", { a: tidy(parseCash(input.value)!), b: tidy(parseCash(input.value)! / 1000) });
   return (
     <Field label={label} help={help} error={asks || error}>
       {(id, told) => (
@@ -62,6 +62,16 @@ export function NumberField({ suffix, whole, exact, ...rest }: TextProps & { suf
       )}
     </Field>
   );
+}
+/** An amount of money. The box keeps plain digits, because typing around commas turns 150,000 into something else by
+ *  one key. `read` says the amount under it with its commas, while it is typed, so a missing nought shows. */
+export function MoneyField({ value, onChange, decimals = 0, read, ...rest }: Omit<Parameters<typeof NumberField>[0], "whole" | "exact" | "help"> & { decimals?: 0 | 2; read?: (n: number) => string }) {
+  const { t } = useI18n();
+  const [inside, setInside] = useState(false);
+  const n = parseCash(value);
+  const leave = () => { setInside(false); const plain = n === null ? value : tidy(n, decimals); if (plain !== value) onChange(plain); };
+  return <NumberField {...rest} value={value} onChange={onChange} onFocus={() => setInside(true)} onBlur={leave}
+    help={n !== null && n >= 1000 && read ? read(n) : undefined} error={!inside && value.trim() && n === null ? t("err.money") : rest.error} />;
 }
 export function PasswordField({ onChange, label, help, error, extra, ...rest }: TextProps & { extra?: ReactNode }) {
   const { t } = useI18n();
@@ -258,16 +268,32 @@ export function useJob(run: () => Promise<unknown>, done?: () => void) {
 }
 
 // Toast -------------------------------------------------------------------------
-const ToastContext = createContext<(text: string) => void>(() => {});
-export const useToast = () => useContext(ToastContext);
+const ToastContext = createContext({ show: (_text: string) => {}, wipe: () => {}, person: { current: 0 } });
+/** `wipe` when another person takes over the device. */
+export const useToasts = () => useContext(ToastContext);
+/** Whether the person who opened this part of the app is still the one at the device. */
+export function useStillHere() {
+  const { person } = useToasts();
+  const mine = useRef(person.current);
+  return useCallback(() => mine.current === person.current, [person]);
+}
+/** Says something to that person. A save that ends after someone else has signed in keeps quiet. */
+export function useToast() {
+  const { show } = useToasts(), still = useStillHere();
+  return useCallback((text: string) => { if (still()) show(text); }, [show, still]);
+}
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [text, setText] = useState("");
   const timer = useRef(0);
-  const show = useCallback((s: string) => { setText(s); clearTimeout(timer.current); timer.current = window.setTimeout(() => setText(""), 3500); }, []);
+  const person = useRef(0);
+  const all = useMemo(() => {
+    const show = (s: string) => { setText(s); clearTimeout(timer.current); timer.current = window.setTimeout(() => setText(""), 3500); };
+    return { show, wipe: () => { person.current++; setText(""); }, person };
+  }, []);
   const el = useRef<HTMLDivElement>(null);
   // Popovers sit above dialogs, which a fixed element cannot.
   useEffect(() => { const p = el.current; if (!p?.showPopover) return; if (text) { p.hidePopover(); p.showPopover(); } else p.hidePopover(); }, [text]);
-  return <ToastContext.Provider value={show}>{children}<div ref={el} popover="manual" className="toast" role="status">{text}</div></ToastContext.Provider>;
+  return <ToastContext.Provider value={all}>{children}<div ref={el} popover="manual" className="toast" role="status">{text}</div></ToastContext.Provider>;
 }
 
 // States ------------------------------------------------------------------------
@@ -322,4 +348,4 @@ export function RangePicker({ value, onChange }: { value: Range; onChange: (r: R
   );
 }
 
-export const useWhole = (text: string) => { const n = text.trim() === "" ? 0 : parseNumber(text); return n !== null && Number.isInteger(n) && n >= 0 ? n : NaN; };
+

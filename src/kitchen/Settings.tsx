@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { AppError, BUILD, checkPassword, supabase } from "../lib/api";
+import { AppError, BUILD, changePassword, signOut } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useInstall } from "../lib/install";
 import { useSend, useWorkspace } from "../lib/workspace";
 import { Button, Choice, Dialog, PasswordField, Problem, TextField, useJob, useToast } from "../ui/kit";
 import { Renew } from "../pages/Paused";
-import { useSignOut } from "../App";
 
 export function LanguageChoice() {
   const { t, lang, setLang } = useI18n();
@@ -17,7 +16,6 @@ export function Settings() {
   const send = useSend();
   const toast = useToast();
   const install = useInstall();
-  const signOut = useSignOut();
   const [name, setName] = useState(company.name);
   const [open, setOpen] = useState<"password" | "renew" | null>(null);
   const job = useJob(async () => { await send("update_company", { p_name: name }); toast(t("saved")); });
@@ -50,12 +48,7 @@ export function ChangePassword({ onClose }: { onClose: () => void }) {
   const [pass, setPass] = useState("");
   const job = useJob(async () => {
     if (pass.length < 8 || new TextEncoder().encode(pass).length > 72) throw new AppError("err.password");
-    const email = (await supabase.auth.getUser()).data.user?.email;
-    if (!email) throw new AppError("err.network");
-    await checkPassword(email, old); // proves it is them, not someone holding their phone
-    const { error } = await supabase.auth.updateUser({ password: pass });
-    if (error) throw new AppError(error.code === "same_password" ? "err.same_password" : error.code === "weak_password" ? "err.password" : "err.unknown");
-    await supabase.auth.signOut({ scope: "others" });
+    await changePassword(old, pass);
     toast(t("password_set"));
   }, onClose);
   return (

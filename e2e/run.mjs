@@ -5,7 +5,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { createHmac } from "node:crypto";
-import { PASS, account, day, makeAdmin, makeCode, makeCompany, rpc, sql, unique } from "../tests/helpers.ts";
+import { PASS, account, signIn as apiSignIn, day, makeAdmin, makeCode, makeCompany, rpc, sql, unique } from "../tests/helpers.ts";
 import { serve } from "./server.mjs";
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
@@ -20,7 +20,7 @@ async function person(name, { lang = "en", phone = false, apk = 0 } = {}) {
   const context = await browser.newContext({ ...(apk && { userAgent: `Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile AxialKitchenApp/${apk}` }), viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 820 }, hasTouch: phone, locale: lang === "ar" ? "ar-IQ" : "en-GB", acceptDownloads: true });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
-  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d|ERR_FAILED/.test(m.text()) && problems.push(`${name}: ${m.text()}`));
+  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d|ERR_FAILED|ERR_INTERNET_DISCONNECTED/.test(m.text()) && problems.push(`${name}: ${m.text()}`));
   page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
   await page.goto(app.url);
   return page;
@@ -82,10 +82,10 @@ const parts = {
     await omar.getByRole("heading", { name: "Received" }).waitFor();
     await click(omar, "Add delivery");
     await omar.getByRole("combobox", { name: "Item" }).fill("Basmati rice"); await fill(omar, "Amount", "40");
-    // Dinars: three digits after a dot are thousands, and big numbers get their commas on leaving the box.
-    await fill(omar, "Price per kg", "1.250"); assert.equal(await omar.getByLabel("Total cost").inputValue(), "50,000");
+    // Dinars: three digits after a dot are thousands. The boxes hold plain digits, and the amount is written out under them.
+    await fill(omar, "Price per kg", "1.250"); assert.equal(await omar.getByLabel("Total cost").inputValue(), "50000"); await omar.locator(".field-help", { hasText: /IQD\s50,000/ }).waitFor(); await omar.locator(".field-help", { hasText: /IQD\s1,250/ }).waitFor();
     await shot(omar, "receipt-phone");
-    await fill(omar, "Total cost", "60000"); await omar.getByLabel("Total cost").blur(); assert.deepEqual([await omar.getByLabel("Total cost").inputValue(), await omar.getByLabel("Price per kg").inputValue()], ["60,000", "1,500"]);
+    await fill(omar, "Total cost", "60000"); await omar.getByLabel("Total cost").blur(); assert.deepEqual([await omar.getByLabel("Total cost").inputValue(), await omar.getByLabel("Price per kg").inputValue()], ["60000", "1500"]);
     await click(omar, "Save and add another"); await toast(omar, "Basmati rice");
     await omar.getByRole("combobox", { name: "Item" }).fill("Eggs"); await omar.getByRole("radio", { name: "Pieces" }).check();
     await fill(omar, "Amount", "٣٠"); await fill(omar, "Total cost", "٦٥٠٠"); assert.equal(await omar.getByLabel("Price per piece").inputValue(), "216.67"); await click(omar, "Save");
@@ -215,6 +215,15 @@ const parts = {
     // No number box takes a minus sign, typed or pasted, whichever minus it is.
     const noMinus = async (p, scope, label) => { const box = scope.getByLabel(label, { exact: true }).first(), was = await box.inputValue(); for (const bad of ["-5", "−5", "–5", "٥-", "5-", "(5)", "1e3"]) { await box.evaluate((e, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, v); e.dispatchEvent(new Event("input", { bubbles: true })); }, bad); assert.equal(await box.inputValue(), was, `${label} took ${bad}`); } await box.fill(""); await box.press("-"); await box.press("7"); assert.equal(await box.inputValue(), "7", label); await box.fill(was); };
     for (const label of ["Amount", "Price per kg", "Total cost"]) await noMinus(boss, form, label);
+    await fill(boss, "Total cost", "10");
+    // Correcting a price by one digit is ten times as much or a tenth, never a thousandth. Tab into a box and type replaces what is there.
+    const total = boss.getByLabel("Total cost"), price = boss.getByLabel("Price per kg"), both = async () => [await price.inputValue(), await total.inputValue()];
+    await total.fill("150,000"); await total.press("Tab"); assert.deepEqual(await both(), ["50000", "150000"]);
+    await total.click(); await total.press("End"); await total.press("0"); await form.locator(".field-help", { hasText: /IQD\s1,500,000/ }).waitFor(); assert.deepEqual(await both(), ["500000", "1500000"]);
+    await price.click(); await price.press("End"); await price.press("Backspace"); assert.deepEqual(await both(), ["50000", "150000"]);
+    await total.press("Home"); await total.press("2"); await total.press("Tab"); assert.deepEqual(await both(), ["716666.67", "2150000"]);
+    await price.focus(); await price.press("Tab"); await boss.keyboard.type("90"); assert.deepEqual(await both(), ["30", "90"]);
+    await total.fill("150,0000"); await total.press("Tab"); await form.locator(".field-error", { hasText: "This amount is not clear" }).waitFor(); await click(boss, "Save"); await boss.getByRole("alert").waitFor(); assert.equal(await price.inputValue(), "");
     await fill(boss, "Total cost", "10");
     // The reply is lost, Save is pressed again, and it is there once.
     await boss.route("**/rpc/add_receipt", async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
@@ -379,6 +388,40 @@ const parts = {
     const session = await a.manager.auth.getSession(); await tab(pc, "Help");
     await pc.evaluate((s) => { localStorage.setItem("axialkitchen-session", s); document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); }, JSON.stringify(session.data.session));
     await pc.locator("aside", { hasText: "Kitchen only-a" }).waitFor(); only(await walk(), "only-a", "only-b", "after waking up");
+  },
+
+  /** The internet is slow, the next person is already signed in, and only then do the last one's answers arrive. */
+  async "late answers on one computer"() {
+    const admin = await makeAdmin(), pc = await person("late pc"); const [a, b] = await Promise.all([makeCompany(admin.c), makeCompany(admin.c)]);
+    /** Lets a request reach the server and keeps its answer until `let go`. */
+    const hold = async (url, method = "POST") => {
+      let go, sent; const gate = new Promise((ok) => { go = ok; }), there = new Promise((ok) => { sent = ok; });
+      await pc.route(url, async (r) => { if (r.request().method() !== method) return r.fallback(); const res = await r.fetch(); sent(); await gate; await r.fulfill({ response: res }).catch(() => {}); });
+      return { there, go: async () => { go(); await pc.waitForTimeout(900); await pc.unroute(url); } };
+    };
+    // By the links, as people do: loading the page again would drop the answers by itself.
+    const next = async (co, who, head) => { await pc.getByRole("link", { name: "Enter your code" }).waitFor(); await pc.getByRole("link", { name: "Sign in", exact: true }).click(); await fill(pc, "Company ID", co.slug); await fill(pc, "Username", who); await fill(pc, "Password", PASS); await click(pc, "Sign in"); await pc.getByRole("heading", { name: head, level: 1 }).waitFor(); };
+    const out = () => pc.locator("aside").getByRole("button", { name: "Sign out" }).click(), screen = () => pc.locator("body").innerText();
+    const opens = (co, who, password) => apiSignIn(who, co.slug, password).then(() => true, () => false);
+    const newPassword = async (fresh) => { await tab(pc, "Settings"); await click(pc, "Change my password"); await fill(pc, "Current password", PASS); await fill(pc, "New password", fresh); await click(pc, "Save"); };
+
+    // A password change half done: it must not land on the account of whoever is there when it goes on.
+    await next(a, "boss", "Overview"); let late = await hold("**/auth/v1/token?grant_type=password"); await newPassword("first-managers-1"); await late.there;
+    await click(pc, "Close"); await out(); await pc.unroute("**/auth/v1/token?grant_type=password"); await next(b, "boss", "Overview"); await late.go();
+    assert.deepEqual([await opens(b, "boss", PASS), await opens(b, "boss", "first-managers-1"), await opens(a, "boss", PASS)], [true, false, true]);
+    await out();
+    // The server's answer to a new password holds a whole session: it must not sign the manager in again over the chef.
+    await next(a, "boss", "Overview"); late = await hold("**/auth/v1/user*", "PUT"); await pc.route("**/auth/v1/logout*", (r) => r.abort()); await newPassword("first-managers-2"); await late.there;
+    await click(pc, "Close"); await out(); await next(a, "chef", "Used"); await late.go(); await pc.unroute("**/auth/v1/logout*");
+    assert.deepEqual(await pc.evaluate(() => JSON.parse(localStorage.getItem("axialkitchen-session")).user.email.split("@")[0]), "chef"); assert.doesNotMatch(await screen(), /Overview|IQD/);
+    // What a save has to say is for the person who pressed Save.
+    await click(pc, "Sign out"); await next(b, "boss", "Overview"); await tab(pc, "Received"); late = await hold("**/rpc/add_receipt"); await click(pc, "Add delivery"); await pc.getByRole("combobox", { name: "Item" }).fill("Secret"); await pc.keyboard.press("Enter"); await fill(pc, "Amount", "5"); await fill(pc, "Total cost", "5000"); await click(pc, "Save"); await late.there;
+    await click(pc, "Close"); await out(); await next(a, "chef", "Used"); await late.go(); assert.doesNotMatch(await screen(), /Secret|Saved/); assert.equal((await b.item("Secret")).received, 5); assert.equal(sql(`select count(*) from app.items where company_id = '${a.id}'`), "0");
+    // Signing out works at once when the pass ran out while the PC slept without internet.
+    await click(pc, "Sign out"); await next(b, "boss", "Overview"); await pc.evaluate(() => { const s = JSON.parse(localStorage.getItem("axialkitchen-session")); s.expires_at = 1; localStorage.setItem("axialkitchen-session", JSON.stringify(s)); });
+    await pc.context().setOffline(true); await out(); await pc.getByRole("link", { name: "Enter your code" }).waitFor({ timeout: 1500 }); assert.equal(await pc.evaluate(() => localStorage.getItem("axialkitchen-session")), null); await pc.context().setOffline(false);
+    // A browser that was cleared closes the page too.
+    await next(b, "boss", "Overview"); await pc.evaluate(() => { localStorage.clear(); document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); }); await pc.getByRole("link", { name: "Enter your code" }).waitFor({ timeout: 1500 });
   },
 };
 

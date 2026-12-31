@@ -16,7 +16,9 @@ The owner is not a programmer. Explain things in plain words.
 
 - Never edit a migration that is already live. Add a new file.
 - Companies never mix. A table with customer data has `company_id`, and a link between two such tables includes it: `foreign key (item_id, company_id) references app.items (id, company_id)`. `tests/apart.test.ts` checks both, and that no function touches another company's records.
-- A kitchen's money is Iraqi dinars, whole: show it with `money`, read it with `parseCash`. There is no other currency. The price of AxialKitchen itself is in dollars and set in the owner's Settings.
+- People share PCs. Requests go through `call`, `account` or `supabase` in `src/lib/api.ts`, which cut off whatever is on its way when a person leaves. Say things with `useToast`, and hand over a file only if `useStillHere` says so. The walks `late` and `two` in `e2e/run.mjs` check this.
+- A number that counts for all companies together (`seq`) never leaves the database.
+- A kitchen's money is Iraqi dinars, whole: show it with `money`, type it in a `MoneyField`, read it with `parseCash`. There is no other currency. The price of AxialKitchen itself is in dollars and set in the owner's Settings.
 - Nothing below zero: the tables refuse it, the functions explain it, `NumberField` does not take the sign.
 - Errors are phrases: raise `app.fail('key')` and add `"err.key"` to `words.ts` in both languages.
 - Layout uses logical properties only (`inline`, `block`, `start`, `end`), so Arabic mirrors by itself.

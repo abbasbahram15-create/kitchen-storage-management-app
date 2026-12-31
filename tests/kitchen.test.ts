@@ -241,6 +241,14 @@ describe("people", () => {
     expect((await list())[0]).toMatchObject({ customers: 40, employees: 12, contractors: [{ name: "Al Noor", workers: 25 }, { name: "Delta", workers: 8 }] });
     expect(await rpc(co.chef, "list_contractors", { p_company: co.id })).toEqual(["Al Noor", "Delta"]);
   });
+  it("lets a manager's correction fix how a contractor is written, and not a chef's typing", async () => {
+    await add({ p_contractors: [{ name: "al noor", workers: 5 }] }); await add({ p_meal: "dinner", p_contractors: [{ name: "AL NOOR", workers: 6 }] });
+    expect(await rpc(co.chef, "list_contractors", { p_company: co.id })).toEqual(["al noor"]);
+    const h = (await list()).find((x) => x.meal === "lunch");
+    await rpc(co.manager, "update_headcount", { p_company: co.id, p_id: h.id, p_on: h.date, p_meal: "lunch", p_customers: 40, p_employees: 12, p_contractors: [{ name: "Al Noor", workers: 5 }], p_rev: h.rev });
+    expect((await list()).map((x) => x.contractors[0].name)).toEqual(["Al Noor", "Al Noor"]);
+    expect((await rpc<any[]>(co.manager, "list_history", { p_company: co.id }))[0]).toMatchObject({ action: "people.edit", before: { contractors: [{ name: "al noor" }] }, after: { contractors: [{ name: "Al Noor" }] } });
+  });
   it("takes each meal once a day, and saves nothing from a refused entry", async () => {
     await add();
     expect(await key(add())).toBe("err.meal_exists");
@@ -252,8 +260,8 @@ describe("people", () => {
   it("lets the manager correct it", async () => {
     const id = await add();
     await rpc(co.manager, "update_headcount", { p_company: co.id, p_id: id, p_on: day(), p_meal: "dinner", p_customers: 1, p_employees: 2, p_contractors: [{ name: "delta", workers: 3 }] });
-    expect((await list())[0]).toMatchObject({ meal: "dinner", customers: 1, contractors: [{ name: "Delta", workers: 3 }] });
-    expect(await rpc(co.chef, "list_contractors", { p_company: co.id })).toEqual(["Delta"]); // Al Noor is in no entry any more
+    expect((await list())[0]).toMatchObject({ meal: "dinner", customers: 1, contractors: [{ name: "delta", workers: 3 }] });
+    expect(await rpc(co.chef, "list_contractors", { p_company: co.id })).toEqual(["delta"]); // Al Noor is in no entry any more
   });
 });
 

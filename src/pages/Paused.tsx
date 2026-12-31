@@ -1,16 +1,14 @@
 import { useState, type ReactNode } from "react";
-import { call, type Me } from "../lib/api";
+import { call, signOut, type Me } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { digits } from "../lib/tools";
 import { Button, Dialog, TextField, useJob, useToast } from "../ui/kit";
 import { Logo, Pan } from "../ui/icons";
 import { HelpChat } from "../kitchen/Help";
-import { useSignOut } from "../App";
 import { Contacts, LanguageButton } from "./Contacts";
 
 function Frame({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const signOut = useSignOut();
   return <div className="gate"><header className="land-top"><Logo /><LanguageButton /><Button icon="signout" onClick={signOut}>{t("signout")}</Button></header><main className="gate-box">{children}</main></div>;
 }
 export function NoAccess() {

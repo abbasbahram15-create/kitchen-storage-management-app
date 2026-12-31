@@ -507,7 +507,8 @@ language sql stable set search_path = '' as $$
 $$;
 
 -- p_contractors: [{"name": text, "workers": int}, ...]
-create function app.set_contractors(p_company uuid, p_head uuid, p_contractors jsonb) returns void
+-- A manager's correction also corrects how the name is written: "al noor" becomes "Al Noor" everywhere.
+create function app.set_contractors(p_company uuid, p_head uuid, p_contractors jsonb, p_respell boolean) returns void
 language plpgsql set search_path = '' as $$
 declare l record; v_name text; v_id uuid;
 begin
@@ -522,8 +523,8 @@ begin
     if l.workers is null or l.workers <> trunc(l.workers) or l.workers not between 1 and 1000000 then
       perform app.fail('people');
     end if;
-    insert into app.contractors (company_id, name) values (p_company, v_name)
-      on conflict (company_id, name_key) do nothing;
+    insert into app.contractors as c (company_id, name) values (p_company, v_name)
+      on conflict (company_id, name_key) do update set name = excluded.name where p_respell and c.name <> excluded.name;
     select id into v_id from app.contractors where company_id = p_company and name_key = app.name_key(v_name);
     begin
       insert into app.contractor_counts values (p_company, p_head, v_id, l.workers::int);
@@ -557,7 +558,7 @@ begin
     values (p_company, p_on, p_meal, p_customers, p_employees, a.id, a.name)
     on conflict (company_id, served_on, meal) do nothing returning id into v_id;
   if v_id is null then perform app.fail('meal_exists'); end if;
-  perform app.set_contractors(p_company, v_id, p_contractors);
+  perform app.set_contractors(p_company, v_id, p_contractors, false);
   update app.sent set result = v_id where company_id = p_company and id = p_send;
   return v_id;
 end $$;
@@ -580,7 +581,7 @@ begin
       where id = p_id;
   exception when unique_violation then perform app.fail('meal_exists');
   end;
-  perform app.set_contractors(p_company, p_id, p_contractors);
+  perform app.set_contractors(p_company, p_id, p_contractors, true);
   perform app.record(a, 'people.edit', v_before - 'rev', app.headcount_json(p_id) - 'rev');
 end $$;
 
@@ -669,13 +670,15 @@ begin
     ));
 end $$;
 
-create function public.list_history(p_company uuid, p_before bigint default null) returns jsonb
+create function public.list_history(p_company uuid, p_before uuid default null) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
+declare v_before bigint;
 begin
   perform app.guard(p_company, 'manager');
-  return (select coalesce(jsonb_agg(to_jsonb(x) - 'company_id' order by x.id desc), '[]') from (
-    select * from app.history where company_id = p_company and (p_before is null or id < p_before)
-    order by id desc limit 50) x);
+  select seq into v_before from app.history where id = p_before and company_id = p_company;
+  return (select coalesce(jsonb_agg(to_jsonb(x) - 'company_id' - 'seq' order by x.seq desc), '[]') from (
+    select * from app.history where company_id = p_company and (p_before is null or seq < v_before)
+    order by seq desc limit 50) x);
 end $$;
 
 -- People who use the app --------------------------------------------------------
@@ -828,8 +831,8 @@ begin
   if m.id is null then perform app.fail('signin'); end if;
   update app.help_messages set read_at = now() where member_id = m.id and from_support and read_at is null;
   return (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'from_support', x.from_support, 'body', x.body,
-            'at', x.created_at) order by x.id), '[]')
-          from (select * from app.help_messages where member_id = m.id order by id desc limit 200) x);
+            'at', x.created_at) order by x.seq), '[]')
+          from (select * from app.help_messages where member_id = m.id order by seq desc limit 200) x);
 end $$;
 
 create function public.help_send(p_body text, p_send uuid default null) returns void
@@ -1064,7 +1067,7 @@ begin
   return (select coalesce(jsonb_agg(to_jsonb(t) order by t.unread > 0 desc, t.last_at desc), '[]') from (
     select m.id as member_id, m.full_name, m.role, c.id as company_id, c.name as company,
       max(h.created_at) as last_at, count(*) filter (where not h.from_support and h.read_at is null) as unread,
-      (array_agg(h.body order by h.id desc))[1] as last_body
+      (array_agg(h.body order by h.seq desc))[1] as last_body
     from app.help_messages h join app.members m on m.id = h.member_id join app.companies c on c.id = m.company_id
     group by m.id, c.id) t);
 end $$;
@@ -1075,8 +1078,8 @@ begin
   perform app.require_admin();
   update app.help_messages set read_at = now() where member_id = p_member and not from_support and read_at is null;
   return (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'from_support', x.from_support, 'body', x.body,
-            'at', x.created_at) order by x.id), '[]')
-          from (select * from app.help_messages where member_id = p_member order by id desc limit 200) x);
+            'at', x.created_at) order by x.seq), '[]')
+          from (select * from app.help_messages where member_id = p_member order by seq desc limit 200) x);
 end $$;
 
 create function public.admin_reply(p_member uuid, p_body text, p_send uuid default null) returns void

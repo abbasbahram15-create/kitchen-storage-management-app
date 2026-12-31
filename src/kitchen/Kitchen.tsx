@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
+import { signOut } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { daysUntil } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { WorkspaceContext, type Workspace } from "../lib/workspace";
 import { Dialog, Loading, OfflineBar } from "../ui/kit";
 import { Icon, Logo, type IconName } from "../ui/icons";
-import { useSignOut } from "../App";
 import { Available } from "./Available";
 import { Customers } from "./Customers";
 import { Help } from "./Help";
@@ -37,7 +37,6 @@ function tabsFor({ perms: p, manager, support }: Workspace): Tab[] {
 
 export function Kitchen({ workspace: w, unread = 0, notice, onLeave }: { workspace: Workspace; unread?: number; notice?: string; onLeave?: () => void }) {
   const { t, days } = useI18n();
-  const signOut = useSignOut();
   const go = useNavigate();
   const { pathname } = useLocation();
   const [more, setMore] = useState(false);

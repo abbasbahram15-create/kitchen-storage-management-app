@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router";
-import { AppError, call, supabase, type Me, type OwnerCompany } from "../lib/api";
+import { AppError, call, signOut, supabase, type Me, type OwnerCompany } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { digits } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { FULL } from "../lib/workspace";
-import { useSignOut } from "../App";
 import { Kitchen } from "../kitchen/Kitchen";
 import { LanguageButton } from "../pages/Contacts";
 import { Button, Loading, OfflineBar, Problem, Show, TextField, useJob } from "../ui/kit";
@@ -26,7 +25,6 @@ export function Owner({ me }: { me: Admin }) {
 
 function Panel({ me }: { me: Admin }) {
   const { t } = useI18n();
-  const signOut = useSignOut();
   const tabs: { path: string; word: Word; icon: IconName }[] = [
     { path: "companies", word: "companies", icon: "companies" }, { path: "codes", word: "codes", icon: "codes" },
     { path: "messages", word: "messages", icon: "messages" }, { path: "settings", word: "settings", icon: "settings" },
@@ -72,7 +70,6 @@ function Support() {
 
 function SecondStep() {
   const { t } = useI18n();
-  const signOut = useSignOut();
   const [code, setCode] = useState("");
   const [factor, setFactor] = useState("");
   useEffect(() => { void supabase.auth.mfa.listFactors().then(({ data }) => setFactor(data?.totp[0]?.id ?? "")); }, []);

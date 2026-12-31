@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { people, type Headcount, type Meal } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { isoDay, newSend, parseNumber, useDraft } from "../lib/tools";
+import { isoDay, newSend, parseWhole, useDraft } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
 import { AlreadySaved, Button, Combo, Confirm, DateField, Dialog, Empty, IconButton, MealChoice, NumberField, RangePicker, Show, isKey, likelyMeal, now, useJob, useRange, useToast } from "../ui/kit";
 import { Day, Days, Row } from "./shared";
@@ -33,8 +33,8 @@ export function Customers() {
 
 interface Line { key: number; name: string; workers: string }
 interface Form { on: string; meal: Meal; customers: string; employees: string; lines: Line[]; send: string }
-/** Empty counts as nobody; anything that is not a number is left for the server to refuse. */
-const count = (s: string) => (s.trim() === "" ? 0 : parseNumber(s) ?? -1);
+/** Empty counts as nobody; anything that is not a whole number is left for the server to refuse. */
+const count = (s: string) => (s.trim() === "" ? 0 : parseWhole(s) ?? -1);
 
 function PeopleForm({ old, onClose }: { old: Headcount | null; onClose: () => void }) {
   const { t, number } = useI18n();

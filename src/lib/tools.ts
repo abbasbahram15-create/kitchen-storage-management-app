@@ -14,18 +14,23 @@ export function parseNumber(text: string): number | null {
   else if (/^\d*,\d+$/.test(s)) s = s.replace(",", ".");
   return /^(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : null;
 }
-/** 1,250 kg could be a tonne and a quarter or a bag. A person has to say which. */
-export const unclear = (text: string) => /^[1-9]\d{0,2},\d{3}$/.test(latin(text));
-export const parseAmount = (text: string) => (unclear(text) ? null : parseNumber(text));
+/** 1,250 kg could be a tonne and a quarter or a bag, and 1.250 eggs are not one and a quarter. A person has to say which. */
+export const unclear = (text: string, pieces = false) => (pieces ? /^[1-9]\d{0,2}[.,]\d{3}$/ : /^[1-9]\d{0,2},\d{3}$/).test(latin(text));
+export const parseAmount = (text: string, pieces = false) => (unclear(text, pieces) ? null : parseNumber(text));
 
-/** Reads dinars. Nobody pays a thousandth of one, so three digits after a comma or a dot are always thousands: 1.250 is 1,250. */
+/** Reads money. Nobody pays a thousandth of a dinar, so groups of three behind the same mark are thousands: 1.250 is 1,250.
+ *  What fits no way of writing money, such as 150,0000, gives null: a wrong guess is a thousand times too much or too little. */
 export function parseCash(text: string): number | null {
   const s = latin(text);
-  return parseNumber(/^[1-9]\d{0,2}([.,٬ ]\d{3})+$/.test(s) ? s.replace(/\D/g, "") : s);
+  if (/^[1-9]\d{0,2}([.,٬ ])\d{3}(\1\d{3})*$/.test(s)) return Number(s.replace(/\D/g, ""));
+  const thousands = /^[1-9]\d{0,2}([,٬ ])\d{3}(\1\d{3})*\.\d*$/.test(s);
+  return thousands || /^\d*[.,]?\d{0,2}$/.test(s) ? parseNumber(s) : null;
 }
-/** 1250000 as 1,250,000, so a missing nought shows. Never three decimals, which would read as thousands. */
-export const cashText = (n: number, decimals: 0 | 2 = 0) => n.toLocaleString("en-US", { maximumFractionDigits: decimals });
-
+/** People, days, codes: a dot or a comma can only stand for thousands. */
+export function parseWhole(text: string): number | null {
+  const n = parseCash(text);
+  return n !== null && Number.isInteger(n) ? n : null;
+}
 /** 0.1 + 0.2 style leftovers do not belong in a form field. */
 export const tidy = (n: number, decimals = 3) => String(Number(n.toFixed(decimals)));
 

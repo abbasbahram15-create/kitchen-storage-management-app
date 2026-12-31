@@ -95,6 +95,23 @@ describe("two kitchens", () => {
   });
 });
 
+it("gives away nothing about how busy the other kitchen is", async () => {
+  await rpc(a.manager, "help_send", { p_body: "Hello" });
+  const ids = [...await rpc<any[]>(a.manager, "list_history", { p_company: a.id }), ...await rpc<any[]>(a.manager, "help_list")];
+  expect(ids.length).toBeGreaterThan(1);
+  for (const row of ids) { expect(row.id).toMatch(/^[0-9a-f]{8}-/); expect(Object.keys(row)).not.toContain("seq"); }
+  // A number that counts for everybody would show up here again.
+  expect(sql(`select string_agg(table_name || '.' || column_name, ', ' order by table_name) from information_schema.columns where table_schema = 'app' and (is_identity = 'YES' or column_default like 'nextval%')`)).toBe("help_messages.seq, history.seq");
+});
+it("pages through the history of one kitchen only", async () => {
+  const [mine] = await rpc<any[]>(a.manager, "list_history", { p_company: a.id }), [theirs] = await rpc<any[]>(b.manager, "list_history", { p_company: b.id });
+  for (let i = 0; i < 55; i++) sql(`insert into app.history (company_id, by_name, by_support, action) values ('${a.id}', 'x', false, 'n${i}')`);
+  const page = await rpc<any[]>(a.manager, "list_history", { p_company: a.id }), next = await rpc<any[]>(a.manager, "list_history", { p_company: a.id, p_before: page.at(-1).id });
+  expect(page.map((h) => h.action)).toEqual(Array.from({ length: 50 }, (_, i) => `n${54 - i}`));
+  expect(next.slice(0, 6).map((h) => h.action)).toEqual(["n4", "n3", "n2", "n1", "n0", mine.action]);
+  expect(await rpc(a.manager, "list_history", { p_company: a.id, p_before: theirs.id })).toEqual([]);
+});
+
 describe("the tables themselves", () => {
   it("label every row with its company", () => {
     const all = sql("select string_agg(tablename, ',') from pg_tables where schemaname = 'app'").split(",");
