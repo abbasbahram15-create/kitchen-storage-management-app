@@ -32,10 +32,15 @@ function refuse(message: string | undefined, detail: unknown): AppError {
 }
 
 export async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error, status } = await supabase.rpc(name, args);
+  let { data, error, status } = await supabase.rpc(name, args);
+  if (status === 401) {
+    // A device with a slow clock keeps its pass past the end. A fresh one shows whether they are still signed in.
+    const { error: lost } = await supabase.auth.refreshSession();
+    if (lost) throw lost.name === "AuthRetryableFetchError" ? new AppError("err.network") : refuse("err.signin", null);
+    ({ data, error, status } = await supabase.rpc(name, args));
+  }
   if (!error) return data as T;
-  if (status === 401) return Promise.reject(refuse("err.signin", null));
-  throw refuse(error.message, error.details);
+  throw refuse(status === 401 ? "err.signin" : error.message, error.details);
 }
 
 export async function account<T>(body: Record<string, unknown>): Promise<T> {

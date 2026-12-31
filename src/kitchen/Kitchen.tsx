@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { useI18n } from "../lib/i18n";
 import { daysUntil } from "../lib/tools";
@@ -41,6 +41,7 @@ export function Kitchen({ workspace: w, unread = 0, notice, onLeave }: { workspa
   const go = useNavigate();
   const { pathname } = useLocation();
   const [more, setMore] = useState(false);
+  useEffect(() => setMore(false), [pathname]);
   const tabs = tabsFor(w);
   const work = tabs.filter((x) => !["users", "history", "settings", "help"].includes(x.path));
   const rest = tabs.filter((x) => !work.includes(x));

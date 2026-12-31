@@ -40,7 +40,7 @@ function Conversation({ thread, onBack }: { thread: Thread; onBack: () => void }
   return (
     <div>
       <div className="actions" style={{ padding: "1rem 1rem 0" }}><Button className="split-back" icon="back" onClick={onBack}>{t("messages")}</Button><h2 style={{ marginInlineEnd: "auto" }}><bdi>{thread.company}</bdi></h2><Link className="btn" to={`/admin/company/${thread.company_id}`}>{t("open_company")}</Link></div>
-      <Chat name={`reply-${thread.member_id}`} query={query} mine={(m) => m.from_support} other={thread.full_name} send={(p_body) => call("admin_reply", { p_member: thread.member_id, p_body })} />
+      <Chat name={`reply-${thread.member_id}`} query={query} mine={(m) => m.from_support} other={thread.full_name} send={(p_body, p_send) => call("admin_reply", { p_member: thread.member_id, p_body, p_send })} />
     </div>
   );
 }

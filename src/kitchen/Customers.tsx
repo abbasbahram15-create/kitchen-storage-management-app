@@ -3,7 +3,7 @@ import { people, type Headcount, type Meal } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { isoDay, newSend, parseNumber, useDraft } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
-import { AlreadySaved, Button, Combo, Confirm, DateField, Dialog, Empty, IconButton, MealChoice, NumberField, RangePicker, Show, isKey, likelyMeal, useJob, useRange, useToast } from "../ui/kit";
+import { AlreadySaved, Button, Combo, Confirm, DateField, Dialog, Empty, IconButton, MealChoice, NumberField, RangePicker, Show, isKey, likelyMeal, now, useJob, useRange, useToast } from "../ui/kit";
 import { Day, Days, Row } from "./shared";
 
 export function Customers() {
@@ -55,8 +55,8 @@ function PeopleForm({ old, onClose }: { old: Headcount | null; onClose: () => vo
     toast(t("saved"));
     if (!old) clear();
   }, onClose);
-  if (old && deleting) return <Confirm title={t("confirm_delete")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_headcount", { p_id: old.id })} onClose={onClose} />;
-  if (isKey(job.raw, "err.sent_before")) return <AlreadySaved onClose={() => { clear(); onClose(); }} />;
+  if (old && deleting) return <Confirm title={t("confirm_delete")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_headcount", { p_id: old.id })} onClose={onClose} onBack={() => setDeleting(false)} />;
+  if (isKey(job.raw, "err.sent_before")) return <AlreadySaved onBack={job.reset} same={() => { clear(); onClose(); }} another={() => { now(() => change({ send: newSend() })); void job.go(); }} />;
   return (
     <Dialog wide title={t(old ? "edit_people" : "add_people")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<>{old && <Button className="start" look="quiet" icon="trash" onClick={() => setDeleting(true)}>{t("delete")}</Button>}<Button type="submit" look="main" busy={job.busy}>{t("save")}</Button></>}>
       <MealChoice value={f.meal} onChange={(meal) => change({ meal })} />

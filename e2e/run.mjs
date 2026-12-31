@@ -5,7 +5,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { createHmac } from "node:crypto";
-import { PASS, day, makeAdmin, makeCode, makeCompany, rpc, sql, unique } from "../tests/helpers.ts";
+import { PASS, account, day, makeAdmin, makeCode, makeCompany, rpc, sql, unique } from "../tests/helpers.ts";
 import { serve } from "./server.mjs";
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
@@ -218,15 +218,23 @@ const parts = {
     // Lost again, but this time the amount was changed before the second try.
     await click(boss, "Add delivery"); await item.fill("Rice"); await boss.keyboard.press("Enter"); await fill(boss, "Amount", "5"); await fill(boss, "Total cost", "5");
     await boss.route("**/rpc/add_receipt", async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
-    await click(boss, "Save"); await boss.getByRole("alert").waitFor(); await fill(boss, "Amount", "6"); await click(boss, "Save"); await boss.getByRole("heading", { name: "Already saved" }).waitFor(); await click(boss, "Close");
+    await click(boss, "Save"); await boss.getByRole("alert").waitFor(); await fill(boss, "Amount", "6"); await click(boss, "Save"); await boss.getByRole("heading", { name: "Is this a new entry?" }).waitFor(); await shot(boss, "is-it-new-pc"); await click(boss, "No, the same one");
     assert.equal((await co.item("Rice")).received, 8); await click(boss, "Add delivery"); assert.equal(await boss.getByLabel("Amount").inputValue(), ""); await click(boss, "Close");
+    // Lost once more, and then the next delivery was typed over it. Nothing typed may disappear.
+    await click(boss, "Add delivery"); await item.fill("Tomatoes"); await boss.keyboard.press("Enter"); await fill(boss, "Amount", "10"); await fill(boss, "Total cost", "8");
+    await boss.route("**/rpc/add_receipt", async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
+    await click(boss, "Save"); await boss.getByRole("alert").waitFor(); await item.fill("Chicken"); await boss.keyboard.press("Enter"); await fill(boss, "Amount", "45"); await fill(boss, "Total cost", "90"); await click(boss, "Save");
+    await boss.getByRole("heading", { name: "Is this a new entry?" }).waitFor(); await boss.keyboard.press("Escape"); assert.equal(await boss.getByLabel("Amount").inputValue(), "45");
+    await click(boss, "Save"); await click(boss, "Yes, save it too"); await toast(boss, "Chicken"); assert.deepEqual([(await co.item("Tomatoes")).received, (await co.item("Chicken")).received], [10, 45]);
     // Two managers' screens: the second save says the entry has changed.
     await boss.getByRole("button", { name: /Oil/ }).click(); const [oil] = (await rpc(co.manager, "list_receipts", { p_company: co.id, p_from: day(), p_to: day() })).filter((r) => r.item === "Oil");
     await rpc(co.manager, "update_receipt", { p_company: co.id, p_id: oil.id, p_item: oil.item_id, p_qty: 14, p_total: 28, p_on: day(), p_note: "", p_rev: oil.rev });
     await shot(boss, "edit-delivery-pc"); await fill(boss, "Note (optional)", "late"); await click(boss, "Save"); await boss.getByRole("alert").filter({ hasText: "Someone else has just changed" }).waitFor(); await click(boss, "Close");
     // Kilograms to pieces is asked about.
     await tab(boss, "Available"); await boss.getByRole("button", { name: /Rice flour/ }).click(); await form.getByRole("radio", { name: "Pieces" }).check(); await click(boss, "Save");
-    await boss.getByText("20 kg received becomes 20 pcs").waitFor(); await shot(boss, "unit-change-pc"); await click(boss, "Change unit"); await boss.getByRole("button", { name: /20 pcs.*Rice flour/ }).waitFor();
+    await boss.getByText("20 kg received becomes 20 pcs").waitFor(); await shot(boss, "unit-change-pc");
+    // Cancel goes back to the form, with what was typed.
+    await click(boss, "Cancel"); assert.ok(await form.getByRole("radio", { name: "Pieces" }).isChecked()); await click(boss, "Save"); await click(boss, "Change unit"); await boss.getByRole("button", { name: /20 pcs.*Rice flour/ }).waitFor();
     // Past midnight, "7 days" moves on and so does today.
     await boss.clock.install({ time: new Date() }); await tab(boss, "Received"); await boss.getByRole("heading", { name: "Today" }).waitFor();
     const asked = boss.waitForRequest((r) => r.url().includes("list_receipts") && r.postDataJSON().p_to === day(1)); await boss.clock.fastForward("24:00:30"); await asked; await boss.getByRole("heading", { name: "Yesterday" }).waitFor();
@@ -253,6 +261,50 @@ const parts = {
     // The owner on a phone reads one conversation at a time.
     const owner = await person("owner phone", { phone: true }); await owner.goto(`${app.url}/admin`); await fill(owner, "Email", admin.email); await fill(owner, "Password", PASS); await click(owner, "Sign in");
     await owner.getByText(/^Ended on/).first().waitFor(); await tab(owner, "Messages"); const row = owner.getByRole("button", { name: /أريد التجديد/ }).first(); await row.click(); await owner.locator(".chat li").first().waitFor(); assert.equal(await row.isVisible(), false); await shot(owner, "message-phone"); await fits(owner, "message"); await owner.locator(".split-back").click(); await row.waitFor();
+  },
+
+  async "second review: signed out, lost replies, typed dates, Back"() {
+    const admin = await makeAdmin(); const co = await makeCompany(admin.c); await co.receive("Rice", 20, 40);
+    const lose = (p, path) => p.route(path, async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
+    const offline = (p) => p.getByRole("alert").filter({ hasText: "Can't reach the server" }).waitFor();
+    // Opening the company: the first reply is lost, the second press lets them in.
+    const slug = unique("lost"), code = await makeCode(admin.c, 30), boss = await person("manager lost"); await boss.goto(`${app.url}/start`);
+    await fill(boss, "Code", code); await click(boss, "Continue"); await fill(boss, "Company name", "Lost Reply"); await fill(boss, "Company ID", slug); await fill(boss, "Your name", "Sara"); await fill(boss, "Username", "sara"); await fill(boss, "Password", PASS);
+    await lose(boss, "**/functions/v1/account"); await click(boss, "Open account"); await offline(boss); await click(boss, "Open account"); await boss.getByRole("heading", { name: "Overview" }).waitFor();
+    // Adding a user the same way. A name that really is taken is still refused.
+    await tab(boss, "Users"); await click(boss, "Add user"); const d = boss.locator("dialog"); await d.getByLabel("Name", { exact: true }).fill("Ali"); await d.getByLabel("Username", { exact: true }).fill("ali");
+    await lose(boss, "**/functions/v1/account"); await d.getByRole("button", { name: "Add user" }).click(); await offline(boss); await d.getByRole("button", { name: "Add user" }).click(); await boss.getByText("Ali can sign in now").waitFor(); await click(boss, "Close");
+    await click(boss, "Add user"); await d.getByLabel("Name", { exact: true }).fill("Ali"); await d.getByLabel("Username", { exact: true }).fill("ali"); const add = d.getByRole("button", { name: "Add user" });
+    for (let n = 0; n < 2; n++) { await add.click(); await boss.getByRole("alert").filter({ hasText: "taken" }).waitFor(); } await boss.keyboard.press("Escape");
+    // Renewing, and a message to support.
+    await tab(boss, "Settings"); await click(boss, "Renew with a code"); await fill(boss, "Code", await makeCode(admin.c, 30)); await lose(boss, "**/rpc/renew_with_code"); await click(boss, "Renew"); await offline(boss); await click(boss, "Renew"); await toast(boss, "Renewed until");
+    assert.equal(sql(`select round(extract(epoch from expires_at - now()) / 86400) from app.companies where slug = '${slug}'`), "60");
+    await tab(boss, "Help"); await fill(boss, "Message", "Hello there"); await lose(boss, "**/rpc/help_send"); await click(boss, "Send"); await offline(boss); await click(boss, "Send"); await boss.waitForFunction(() => document.querySelector("textarea").value === ""); assert.equal(await boss.locator(".chat .mine").count(), 1);
+
+    // Dates typed on a month-first PC on the 30th, when February has no such day.
+    const context = await browser.newContext({ locale: "en-US", viewport: { width: 1366, height: 820 } }); const pc = await context.newPage(); pc.setDefaultTimeout(8000); await pc.clock.setFixedTime(new Date("2026-12-30T10:00:00Z")); await signIn(pc, co.slug, "storage");
+    await click(pc, "Add delivery"); await pc.getByRole("combobox", { name: "Item" }).fill("Onions"); await pc.keyboard.press("Enter"); await fill(pc, "Amount", "10"); await fill(pc, "Total cost", "5");
+    const on = pc.getByLabel("Received on"); const type = async (keys) => { await on.focus(); for (let n = 0; n < 3; n++) await pc.keyboard.press("ArrowLeft"); await pc.keyboard.type(keys); };
+    assert.equal(await on.inputValue(), "2026-12-30"); await type("02152026"); assert.equal(await on.inputValue(), "2026-02-15");
+    await on.press("Backspace"); await click(pc, "Save"); await pc.locator(".field-error", { hasText: "Choose a date." }).waitFor();
+    await fill(pc, "Received on", "0026-12-28"); await click(pc, "Save"); await pc.locator(".field-error", { hasText: "four digits" }).waitFor();
+    await fill(pc, "Received on", "2026-02-15"); await click(pc, "Save"); await toast(pc, "Onions"); assert.equal(sql(`select received_on from app.receipts r join app.items i on i.id = r.item_id where i.company_id = '${co.id}' and i.name = 'Onions'`), "2026-02-15");
+    await pc.getByLabel("Period").selectOption("custom"); await pc.getByLabel("From", { exact: true }).fill("2026-12-30"); await pc.getByLabel("To", { exact: true }).fill("2026-12-01"); await pc.getByText("The first date must come before the second.").waitFor(); await context.close();
+
+    // On a phone: Back closes what is open, Cancel keeps what was typed, a tap on a chart shows its numbers.
+    const m = await person("manager back", { phone: true }); await signIn(m, co.slug, "boss"); await m.locator(".chart svg").first().waitFor();
+    const box = await m.locator(".chart svg").first().boundingBox(); await m.touchscreen.tap(box.x + box.width - 12, box.y + 90); await m.waitForTimeout(300); assert.ok(await m.locator(".tip").first().isVisible()); await shot(m, "chart-tap-phone");
+    const back = () => m.evaluate(() => window.axialBack());
+    await tab(m, "Received"); await m.getByRole("button", { name: /Rice/ }).click(); await fill(m, "Note (optional)", "two bags torn"); await click(m, "Delete"); await click(m, "Cancel"); assert.equal(await m.getByLabel("Note (optional)").inputValue(), "two bags torn");
+    assert.equal(await back(), true); await m.locator("dialog").waitFor({ state: "detached" }); assert.equal(await back(), false); assert.ok(m.url().endsWith("/received"));
+    await click(m, "More"); await m.locator("dialog").waitFor(); await m.goBack(); await m.locator("dialog").waitFor({ state: "detached" });
+
+    // A new password for someone who is working: they are told, signed out, and their phone goes quiet.
+    const chef = await person("chef out", { phone: true }); await signIn(chef, co.slug, "chef"); await chef.getByRole("heading", { name: "Used" }).waitFor(); await click(chef, "Add food cooked");
+    let asked = 0; chef.on("request", (r) => { if (r.url().includes("/rpc/") && !r.url().includes("public_config")) asked++; });
+    await account({ action: "set_password", company: co.id, member: (await rpc(co.chef, "me")).member.id, password: "another-horse-7" }, co.manager);
+    await fill(chef, "What was cooked", "Soup"); await chef.getByRole("combobox", { name: "Item" }).fill("Rice"); await chef.getByRole("option", { name: /Rice/ }).click(); await fill(chef, "Amount", "1"); await click(chef, "Save");
+    await toast(chef, "Your access has changed"); await chef.getByRole("link", { name: "Enter your code" }).waitFor(); await chef.waitForTimeout(1500); assert.ok(asked <= 12, `${asked} calls after being signed out`);
   },
 };
 

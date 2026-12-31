@@ -47,6 +47,7 @@ export function useDraft<T extends { on: string }>(name: string, empty: () => T)
     try {
       const { day, ...saved } = JSON.parse(sessionStorage.getItem(key) ?? "{}");
       if (day !== isoDay()) { delete saved.on; delete saved.meal; }
+      if (!saved.on) delete saved.on;
       return { ...empty(), ...saved };
     } catch { return empty(); }
   });

@@ -70,7 +70,7 @@ export function Columns({ labels, series, stacked, format, tick, title }: { labe
       {w > 0 && (
         <svg width={w} height={H} role="img" aria-label={title} tabIndex={0} aria-describedby={on !== null ? tip : undefined}
           onPointerMove={(e) => at(e.clientX - e.currentTarget.getBoundingClientRect().left)} onPointerDown={(e) => at(e.clientX - e.currentTarget.getBoundingClientRect().left)}
-          onPointerLeave={() => setOn(null)} onBlur={() => setOn(null)}
+          onPointerLeave={(e) => { if (e.pointerType !== "touch") setOn(null); /* a tap's numbers stay until the next tap elsewhere */ }} onPointerCancel={() => setOn(null)} onBlur={() => setOn(null)}
           onKeyDown={(e) => { const d = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[e.key]; if (d) { e.preventDefault(); setOn((o) => Math.max(0, Math.min(n - 1, o === null ? 0 : o + d))); } }}>
           {[0, 0.5, 1].map((f) => (
             <g key={f}><line className="grid" x1={rtl ? 0 : axis} x2={rtl ? plot : w} y1={y(top * f)} y2={y(top * f)} />

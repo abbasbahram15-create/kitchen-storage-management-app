@@ -12,7 +12,7 @@ import { Landing } from "./pages/Landing";
 import { NoAccess, Paused } from "./pages/Paused";
 import { SignIn } from "./pages/SignIn";
 import { Start } from "./pages/Start";
-import { Button, LoadProblem, Loading } from "./ui/kit";
+import { Button, LoadProblem, Loading, useToast } from "./ui/kit";
 import { Logo, Pan } from "./ui/icons";
 
 const Owner = lazy(() => import("./owner/Owner").then((m) => ({ default: m.Owner })));
@@ -40,6 +40,7 @@ export function App() {
   const { t } = useI18n();
   const client = useQueryClient();
   const signOut = useSignOut();
+  const toast = useToast();
   const updateNeeded = useUpdateNeeded();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
 
@@ -47,14 +48,17 @@ export function App() {
     const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
-  // Someone's time ran out, or their access changed, while they were working: ask again who they are.
-  useEffect(() => onRefusal((key) => { if (key !== "err.update") client.invalidateQueries({ queryKey: ["me"] }); }), [client]);
+  // Someone's time ran out while they were working: ask again who they are. Someone who was signed out by a
+  // new password or removed leaves at once; asking again would only be refused, over and over.
+  useEffect(() => onRefusal((key) => {
+    if (key === "err.signin") void supabase.auth.getSession().then(({ data }) => { if (data.session) { toast(t("err.signin")); return signOut(); } });
+    else if (key !== "err.update") client.invalidateQueries({ queryKey: ["me"] });
+  }), [client, t]); // eslint-disable-line
 
   const config = useQuery({ queryKey: ["config"], queryFn: () => call<Config>("public_config"), staleTime: 300_000 });
   const uid = session?.user.id;
   const me = useQuery({ queryKey: ["me", uid], queryFn: () => call<Me>("me"), enabled: !!uid });
   const gone = me.error instanceof AppError && me.error.key === "err.signin";
-  useEffect(() => { if (gone) void signOut(); }, [gone]); // eslint-disable-line
 
   if (apkVersion !== null && config.data && config.data.min_apk > apkVersion && config.data.apk_url)
     return <Blocked title={t("apk_title")} text={t("apk_text")} action={t("apk_get")} href={config.data.apk_url} />;

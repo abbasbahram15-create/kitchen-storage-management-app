@@ -41,7 +41,8 @@ written to a history the manager can read. One manager plus at most 10 active us
 - **Cost of used food:** moving average cost, worked out again in date order after every change, so later
   fixes correct old costs. Food dated before the delivery it came from takes that delivery's price.
   Cost of food used plus the value of what is left always equals what was paid.
-- **Saving:** pressing Save again after a lost connection saves once. A correction typed over an older
+- **Saving:** pressing Save again after a lost connection saves once, for entries, renewals, new companies,
+  users and messages. If the form changed in between, the app asks whether it is a new entry. A correction typed over an older
   copy of an entry is refused. Changing an item's unit relabels past amounts, after asking.
 - **Customers:** per date and meal: customers, employees, and workers per contractor. Total is the sum.
 - **Overview:** money received, cost of food used, people fed, cost per person, charts, Excel export.

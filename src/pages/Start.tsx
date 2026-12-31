@@ -4,7 +4,7 @@ import { account, signIn, signInAddress } from "../lib/api";
 import { CURRENCIES } from "../lib/currencies";
 import { useI18n } from "../lib/i18n";
 import { digits } from "../lib/tools";
-import { Button, PasswordField, Problem, SelectField, TextField, useJob } from "../ui/kit";
+import { Button, PasswordField, Problem, SelectField, TextField, isKey, useJob } from "../ui/kit";
 import { Gate } from "./SignIn";
 
 /** Latin letters of the company's name as a first guess for its ID. */
@@ -20,9 +20,16 @@ export function Start() {
   const check = useJob(async () => setGood((await account<{ days: number }>({ action: "check_code", code })).days));
   const open = useJob(async () => {
     const { touched: _, ...body } = f;
-    await account({ action: "redeem", code, ...body });
+    const enter = () => signIn(signInAddress(f.username, f.slug), f.password, "err.login");
+    let open = false;
+    try { await account({ action: "redeem", code, ...body }); } catch (e) {
+      // The first try may have opened the company although its reply was lost. Then these details let them in.
+      if (!isKey(e, "err.code_used")) throw e;
+      await enter().catch(() => { throw e; });
+      open = true;
+    }
     localStorage.setItem("company", f.slug.trim().toLowerCase());
-    await signIn(signInAddress(f.username, f.slug), f.password, "err.login");
+    if (!open) await enter();
   }, () => go("/", { replace: true }));
   const plain = { autoCapitalize: "none", autoCorrect: "off", spellCheck: false, dir: "ltr" as const, required: true };
 

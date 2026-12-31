@@ -1,10 +1,10 @@
-import { useState } from "react";
-import { account, type Member, type Perms, type Role } from "../lib/api";
+import { useRef, useState } from "react";
+import { account, checkPassword, signInAddress, type Member, type Perms, type Role } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { copyText, digits, makePassword } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
-import { Button, Choice, Confirm, Dialog, PasswordField, Show, TextField, useJob, useToast } from "../ui/kit";
+import { Button, Choice, Confirm, Dialog, PasswordField, Show, TextField, isKey, useJob, useToast } from "../ui/kit";
 import { Row } from "./shared";
 
 const roleWord = (r: Role): Word => `role_${r}`;
@@ -62,7 +62,15 @@ function AddUser({ onClose }: { onClose: () => void }) {
   const [role, setRole] = useState<Role>("chef");
   const [perms, setPerms] = useState(NONE);
   const [done, setDone] = useState(false);
-  const job = useJob(() => account({ action: "add_member", company: company.id, ...f, role, perms }), () => setDone(true));
+  const tried = useRef("");
+  const job = useJob(async () => {
+    const body = { action: "add_member", company: company.id, ...f, role, perms }, same = JSON.stringify(body);
+    try { await account(body); } catch (e) {
+      // The first try may have arrived although its reply did not. If they can sign in with this password, it did.
+      if (!isKey(e, "err.username_taken") || tried.current !== same) { tried.current = same; throw e; }
+      await checkPassword(signInAddress(f.username, company.slug), f.password).catch(() => { throw e; });
+    }
+  }, () => setDone(true));
   if (done) {
     const name = f.username.trim().toLowerCase();
     const text = `${location.origin}\n${t("company_id")}: ${company.slug}\n${t("username")}: ${name}\n${t("password")}: ${f.password}`;
@@ -95,7 +103,7 @@ function EditUser({ user, onClose }: { user: Member; onClose: () => void }) {
   const update = (active: boolean) => send("update_member", { p_id: user.id, p_full_name: name, p_role: role, p_perms: perms, p_active: active });
   const job = useJob(async () => { await update(true); toast(t(user.active ? "saved" : "restored")); }, onClose);
   if (step === "password") return <NewPassword user={user} onClose={onClose} />;
-  if (step === "remove") return <Confirm title={t("remove_user", { name: user.full_name })} text={t("remove_user_text")} action={t("remove")} run={() => update(false)} onClose={onClose} />;
+  if (step === "remove") return <Confirm title={t("remove_user", { name: user.full_name })} text={t("remove_user_text")} action={t("remove")} run={() => update(false)} onClose={onClose} onBack={() => setStep("edit")} />;
   return (
     <Dialog title={t("edit_user")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<>{user.active && !manager && <Button className="start" look="quiet" icon="trash" onClick={() => setStep("remove")}>{t("remove")}</Button>}<Button type="submit" look="main" busy={job.busy}>{t(user.active ? "save" : "restore")}</Button></>}>
       <TextField label={t("full_name")} value={name} maxLength={60} onChange={setName} />

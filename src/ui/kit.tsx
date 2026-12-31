@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppError, MEALS, type Meal } from "../lib/api";
 import { useI18n, type I18n } from "../lib/i18n";
 import { addDays, isoDay, parseNumber, tidy, unclear, useOnline, useToday } from "../lib/tools";
 import type { Word } from "../lib/words";
+import { dateProblem } from "../lib/workspace";
 import { Icon, type IconName } from "./icons";
 
 export function problem(i: I18n, e: unknown): string {
@@ -81,9 +83,12 @@ export function PasswordField({ onChange, label, help, error, extra, ...rest }: 
 export function DateField({ label, value, onChange, future }: { label: string; value: string; onChange: (v: string) => void; future?: boolean }) {
   const { t } = useI18n();
   const today = useToday();
-  // Typing a date can get past the calendar's limits.
-  const wrong = future ? value < today && t("err.redeem_by") : value > today && t("err.date");
-  return <Field label={label} error={wrong || undefined}>{(id, told) => <input id={id} {...told} type="date" required value={value} {...(future ? { min: today } : { max: today })} onChange={(e) => e.target.value && onChange(e.target.value)} />}</Field>;
+  const [typing, setTyping] = useState(false);
+  // Typing a date can get past the calendar's limits. Half a date is empty: keep it so, because putting the old
+  // one back would mix the two. Half dates and half years are only pointed out once the person has left the field.
+  const wrong = future ? (value < today ? "err.redeem_by" : null) : dateProblem(value);
+  const early = typing && (wrong === "err.date_empty" || wrong === "err.year" || (future && value < "2000"));
+  return <Field label={label} error={wrong && !early ? t(wrong) : undefined}>{(id, told) => <input id={id} {...told} type="date" required value={value} {...(future ? { min: today } : { max: today })} onBlur={() => setTyping(false)} onChange={(e) => { setTyping(true); onChange(e.target.value); }} />}</Field>;
 }
 export function SelectField({ label, help, value, onChange, children }: { label: string; help?: ReactNode; value: string; onChange: (v: string) => void; children: ReactNode }) {
   return <Field label={label} help={help}>{(id) => <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>{children}</select>}</Field>;
@@ -164,6 +169,14 @@ export const fold = (s: string) => s.normalize("NFKC").toLowerCase()
   .replace(/[\u0649\u06CC]/g, "\u064A").replace(/\u0629/g, "\u0647").replace(/\u06A9/g, "\u0643").replace(/\s+/g, " ").trim();
 
 // Dialogs -----------------------------------------------------------------------
+/** The Android app's Back button asks this first: closes the dialog on top and says whether there was one. */
+declare global { interface Window { axialBack?: () => boolean } }
+window.axialBack = () => {
+  const top = [...document.querySelectorAll("dialog[open]")].at(-1);
+  top?.dispatchEvent(new Event("cancel", { cancelable: true }));
+  return !!top;
+};
+
 /** `error` is what went wrong with the whole form. It sits above the buttons, where it is always in view. */
 export function Dialog({ title, onClose, children, actions, onSubmit, wide, error }: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; onSubmit?: () => void; wide?: boolean; error?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -184,23 +197,28 @@ export function Dialog({ title, onClose, children, actions, onSubmit, wide, erro
   };
   const body = <><div className="dialog-body">{children}</div>{(actions || error) && <footer>{error && <Problem text={error} />}{actions}</footer>}</>;
   return (
-    <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} tabIndex={-1} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    // A phone's Back button can close it without asking first.
+    <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} tabIndex={-1} onCancel={(e) => { e.preventDefault(); onClose(); }} onClose={() => { if (!ref.current?.open) onClose(); }}>
       <header><h2>{title}</h2><IconButton icon="close" label={t("close")} onClick={onClose} /></header>
       {onSubmit ? <form noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>{body}</form> : body}
     </dialog>
   );
 }
-/** The reply to a save was lost, then the form was changed and saved again. The first one is in the books. */
-export function AlreadySaved({ onClose }: { onClose: () => void }) {
+/** The reply to a save was lost, then the form was changed and saved again. The first one is in the books, and
+ *  only the person knows whether this is a correction of it or the next entry. Closing goes back to the form. */
+export function AlreadySaved({ same, another, onBack }: { same: () => void; another: () => void; onBack: () => void }) {
   const { t } = useI18n();
-  return <Dialog title={t("sent_title")} onClose={onClose} actions={<Button look="main" onClick={onClose}>{t("close")}</Button>}><p>{t("sent_text")}</p></Dialog>;
+  return <Dialog title={t("sent_title")} onClose={onBack} actions={<><Button onClick={same}>{t("sent_same")}</Button><Button look="main" onClick={another}>{t("sent_new")}</Button></>}><p>{t("sent_text")}</p></Dialog>;
 }
+/** Changes the form and waits until it is on screen, so that a save started right after uses it. */
+export const now = (change: () => void) => flushSync(change);
 export const isKey = (e: unknown, key: string) => e instanceof AppError && e.key === key;
-export function Confirm({ title, text, action, look = "danger", keep, run, onClose }: { title: string; text: string; action: string; look?: "danger" | "main"; keep?: string; run: () => Promise<unknown>; onClose: () => void }) {
+/** `onClose` when it is done. `onBack` when the person changes their mind, to return to the form they came from. */
+export function Confirm({ title, text, action, look = "danger", keep, run, onClose, onBack = onClose }: { title: string; text: string; action: string; look?: "danger" | "main"; keep?: string; run: () => Promise<unknown>; onClose: () => void; onBack?: () => void }) {
   const { t } = useI18n();
   const job = useJob(run, onClose);
   return (
-    <Dialog title={title} onClose={onClose} error={job.error} actions={<><Button onClick={onClose}>{keep ?? t("cancel")}</Button><Button look={look} busy={job.busy} onClick={job.go}>{action}</Button></>}>
+    <Dialog title={title} onClose={onBack} error={job.error} actions={<><Button onClick={onBack}>{keep ?? t("cancel")}</Button><Button look={look} busy={job.busy} onClick={job.go}>{action}</Button></>}>
       <p>{text}</p>
     </Dialog>
   );
@@ -214,18 +232,20 @@ export function useJob(run: () => Promise<unknown>, done?: () => void) {
   const [busy, setBusy] = useState(false);
   const [raw, setRaw] = useState<unknown>(null);
   const running = useRef(false);
+  const latest = useRef(run);
+  latest.current = run;
   const go = async () => {
     if (running.current) return false;
     running.current = true; setBusy(true); setRaw(null);
     try {
-      await run();
+      await latest.current();
       client.invalidateQueries();
       done?.();
       return true;
     } catch (e) {
       if (!(e instanceof AppError)) console.error(e);
       // Someone else was quicker, or an earlier try did arrive: show how things stand.
-      if (isKey(e, "err.sent_before") || isKey(e, "err.changed") || isKey(e, "err.missing")) client.invalidateQueries();
+      if (["err.sent_before", "err.changed", "err.missing", "err.network", "err.code_used", "err.username_taken"].some((k) => isKey(e, k))) client.invalidateQueries();
       setRaw(e);
       return false;
     } finally { running.current = false; setBusy(false); }
@@ -275,6 +295,11 @@ export function useRange(kind: string): [Range, (r: Range) => void] {
   const [value, set] = useState(() => rangeOf(kind));
   return [useMemo(() => (value.kind === "custom" ? value : rangeOf(value.kind)), [value, today]), set]; // eslint-disable-line
 }
+/** Keeps a half-typed date to itself, and goes back to the last whole one if it is left unfinished. */
+function RangeDate({ label, value, min, max, onChange }: { label: string; value: string; min: string; max: string; onChange: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  return <input type="date" aria-label={label} value={text} min={min} max={max} onBlur={() => setText(value)} onChange={(e) => { const v = e.target.value; setText(v); if (v >= "2000") onChange(v); }} />;
+}
 export function RangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
   const { t } = useI18n();
   const kinds: [string, Word][] = [["7", "range_7"], ["30", "range_30"], ["month", "range_month"], ["last", "range_last"], ["custom", "range_custom"]];
@@ -285,8 +310,8 @@ export function RangePicker({ value, onChange }: { value: Range; onChange: (r: R
       </select>
       {value.kind === "custom" && (
         <>
-          <input type="date" aria-label={t("from")} value={value.from} max={value.to} min={addDays(value.to, -400)} onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })} />
-          <input type="date" aria-label={t("to")} value={value.to} min={value.from} max={isoDay()} onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })} />
+          <RangeDate label={t("from")} value={value.from} max={value.to} min={addDays(value.to, -400)} onChange={(from) => onChange({ ...value, from })} />
+          <RangeDate label={t("to")} value={value.to} min={value.from} max={isoDay()} onChange={(to) => onChange({ ...value, to })} />
         </>
       )}
     </div>

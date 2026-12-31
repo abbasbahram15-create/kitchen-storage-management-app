@@ -3,7 +3,7 @@ import type { Item, Receipt, Unit } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { isoDay, newSend, parseAmount, parseNumber, tidy, useDraft } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
-import { AlreadySaved, Button, Choice, Combo, Confirm, DateField, Dialog, Empty, NumberField, RangePicker, Show, TextField, fold, isKey, useJob, useRange, useToast } from "../ui/kit";
+import { AlreadySaved, Button, Choice, Combo, Confirm, DateField, Dialog, Empty, NumberField, RangePicker, Show, TextField, fold, isKey, now, useJob, useRange, useToast } from "../ui/kit";
 import { Day, Days, Row } from "./shared";
 
 export function Received() {
@@ -74,8 +74,8 @@ function ReceiptForm({ old, onClose }: { old: Receipt | null; onClose: () => voi
     if (!old) clearDraft();
   });
   const save = async () => { const stay = again.current; again.current = false; if (await job.go()) { if (stay) clearDraft({ on: f.on }); else onClose(); } };
-  if (old && deleting) return <Confirm title={t("confirm_delete")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_receipt", { p_id: old.id })} onClose={onClose} />;
-  if (isKey(job.raw, "err.sent_before")) return <AlreadySaved onClose={() => { clearDraft(); onClose(); }} />;
+  if (old && deleting) return <Confirm title={t("confirm_delete")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_receipt", { p_id: old.id })} onClose={onClose} onBack={() => setDeleting(false)} />;
+  if (isKey(job.raw, "err.sent_before")) return <AlreadySaved onBack={job.reset} same={() => { clearDraft(); onClose(); }} another={() => { now(() => change({ send: newSend() })); void save(); }} />;
   const unit = known?.unit ?? f.unit;
   return (
     <Dialog title={t(old ? "edit_delivery" : "add_delivery")} onClose={onClose} onSubmit={save} error={job.error}

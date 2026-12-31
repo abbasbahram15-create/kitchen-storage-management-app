@@ -106,13 +106,16 @@ create function app.check_date(d date) returns void
 language plpgsql stable set search_path = '' as $$
 begin
   -- One day of slack for clocks and time zones ahead of the server.
-  if d is null or d < date '2000-01-01' or d > current_date + 1 then perform app.fail('date'); end if;
+  if d is null then perform app.fail('date_empty'); end if;
+  if d < date '2000-01-01' then perform app.fail('year'); end if;
+  if d > current_date + 1 then perform app.fail('date'); end if;
 end $$;
 
 create function app.check_range(p_from date, p_to date) returns void
 language plpgsql immutable set search_path = '' as $$
 begin
-  if p_from is null or p_to is null or p_from > p_to or p_to - p_from > 400 then perform app.fail('range'); end if;
+  if p_from > p_to then perform app.fail('range_order'); end if;
+  if p_from is null or p_to is null or p_to - p_from > 400 then perform app.fail('range'); end if;
 end $$;
 
 create function app.text_or_fail(t text, p_max int, p_key text) returns text
@@ -133,6 +136,7 @@ end $$;
 
 -- Says whether this very save was already done, and notes it if not. A save with the same number but
 -- other contents is refused, because the first one is in the books. No number means nothing to check.
+-- Call app.take_turn first, before locking any row, or two savers can end up waiting for each other.
 create function app.sent_before(p_company uuid, p_send uuid, p_body jsonb) returns boolean
 language plpgsql set search_path = '' as $$
 begin
@@ -189,7 +193,7 @@ begin
       money := e.cost;
       while rest > 0 and n <= cardinality(owed_id) loop
         part := least(rest, owed_qty[n]);
-        c := case when part = rest then money else round(e.cost * part / e.qty, 4) end;
+        c := case when part = rest then money else round(money * part / rest, 4) end; -- a share of what is still unpaid, so it never runs below nothing
         rest := rest - part;
         money := money - c;
         owed_qty[n] := owed_qty[n] - part;
@@ -830,13 +834,15 @@ begin
           from (select * from app.help_messages where member_id = m.id order by id desc limit 200) x);
 end $$;
 
-create function public.help_send(p_body text) returns void
+create function public.help_send(p_body text, p_send uuid default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare m app.members; v text := btrim(coalesce(p_body, ''));
 begin
-  select * into m from app.members where id = app.uid() and active for update;
+  select * into m from app.members where id = app.uid() and active;
   if m.id is null then perform app.fail('signin'); end if;
   if v = '' or char_length(v) > 2000 then perform app.fail('message'); end if;
+  perform app.take_turn(m.company_id);
+  if app.sent_before(m.company_id, p_send, jsonb_build_array('help', m.id, v)) then return; end if;
   if (select count(*) from app.help_messages where member_id = m.id and not from_support
       and created_at > now() - interval '10 minutes') >= 20 then perform app.fail('slow_down'); end if;
   insert into app.help_messages (company_id, member_id, from_support, body) values (m.company_id, m.id, false, v);
@@ -869,6 +875,9 @@ begin
   if m.id is null then perform app.fail('forbidden'); end if;
   select * into c from app.companies where id = m.company_id for update;
   if c.locked then perform app.fail('locked'); end if;
+  -- The reply to the first try was lost and the same company sends the code again: it is done already.
+  if exists (select 1 from app.license_codes where code = app.clean_code(p_code) and company_id = c.id
+      and redeemed_at > now() - interval '1 hour') then return c.expires_at; end if;
   k := app.usable_code(p_code);
   update app.companies set expires_at = greatest(expires_at, now()) + make_interval(days => k.days)
     where id = c.id returning * into c;
@@ -986,6 +995,7 @@ begin
   perform app.require_admin();
   if p_add_days is null or p_add_days not between -3650 and 3650 then perform app.fail('days'); end if;
   select name into v_admin from app.platform_admins where id = app.uid();
+  perform app.take_turn(p_company);
   select * into c from app.companies where id = p_company for update;
   if c.id is null then perform app.fail('missing'); end if;
   if app.sent_before(p_company, p_send, jsonb_build_array('company', p_add_days, p_locked, p_note)) then return; end if;
@@ -1072,7 +1082,7 @@ begin
           from (select * from app.help_messages where member_id = p_member order by id desc limit 200) x);
 end $$;
 
-create function public.admin_reply(p_member uuid, p_body text) returns void
+create function public.admin_reply(p_member uuid, p_body text, p_send uuid default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := btrim(coalesce(p_body, '')); v_company uuid;
 begin
@@ -1080,6 +1090,8 @@ begin
   if v = '' or char_length(v) > 2000 then perform app.fail('message'); end if;
   select company_id into v_company from app.members where id = p_member;
   if v_company is null then perform app.fail('missing'); end if;
+  perform app.take_turn(v_company);
+  if app.sent_before(v_company, p_send, jsonb_build_array('reply', p_member, v)) then return; end if;
   insert into app.help_messages (company_id, member_id, from_support, body) values (v_company, p_member, true, v);
 end $$;
 

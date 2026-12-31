@@ -3,7 +3,7 @@ import type { Item, Meal, Usage } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { isoDay, newSend, parseAmount, tidy, useDraft } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
-import { AlreadySaved, Button, Combo, Confirm, DateField, Dialog, Empty, IconButton, MealChoice, NumberField, RangePicker, Show, TextField, fold, isKey, likelyMeal, useJob, useRange, useToast } from "../ui/kit";
+import { AlreadySaved, Button, Combo, Confirm, DateField, Dialog, Empty, IconButton, MealChoice, NumberField, RangePicker, Show, TextField, fold, isKey, likelyMeal, now, useJob, useRange, useToast } from "../ui/kit";
 import { Day, Days, Row, groupBy } from "./shared";
 
 export function Used() {
@@ -22,7 +22,7 @@ export function Used() {
             <Day key={date} date={date} side={cost(day)}>
               {groupBy(day, (r) => r.dish_id).map(([key, lines]) => (
                 <section className="dish" key={key}>
-                  <header><h3><bdi>{lines[0].dish}</bdi><small>{t(lines[0].meal)}. {t("by", { name: [...new Set(lines.map((l) => l.by))].join(comma) })}</small></h3><strong className="num">{cost(lines)}</strong></header>
+                  <header><h3><bdi>{lines[0].dish}</bdi><small>{t(lines[0].meal)}. {t("by_dish", { name: [...new Set(lines.map((l) => l.by))].join(comma) })}</small></h3><strong className="num">{cost(lines)}</strong></header>
                   <ul className="rows">{lines.map((u) => <Row key={u.id} onOpen={manager ? () => setOpen(u) : undefined} main={<bdi>{u.item}</bdi>} side={<>{qty(u.qty, u.unit)}{u.cost !== undefined && <span className="soft">{comma}<bdi>{money(u.cost, company.currency)}</bdi></span>}</>} />)}</ul>
                 </section>
               ))}
@@ -57,7 +57,7 @@ function CookForm({ onClose }: { onClose: () => void }) {
     clear();
   }, onClose);
   const save = () => { setTried(true); if (filled.every((l) => find(l.item) && parseAmount(l.qty))) void job.go(); };
-  if (isKey(job.raw, "err.sent_before")) return <AlreadySaved onClose={() => { clear(); onClose(); }} />;
+  if (isKey(job.raw, "err.sent_before")) return <AlreadySaved onBack={job.reset} same={() => { clear(); onClose(); }} another={() => { now(() => change({ send: newSend() })); save(); }} />;
   return (
     <Dialog wide title={t("add_food")} onClose={onClose} onSubmit={save} error={job.error} actions={<Button type="submit" look="main" busy={job.busy}>{t("save")}</Button>}>
       <TextField label={t("dish")} placeholder={t("dish_hint")} value={f.dish} maxLength={80} onChange={(dish) => change({ dish })} />
@@ -97,7 +97,7 @@ function UsageForm({ old, onClose }: { old: Usage; onClose: () => void }) {
     await send("update_usage", { p_id: old.id, p_item: item?.id ?? null, p_dish: f.dish, p_meal: f.meal, p_qty: parseAmount(f.qty), p_on: f.on, p_rev: old.rev });
     toast(t("saved"));
   }, onClose);
-  if (deleting) return <Confirm title={t("confirm_delete")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_usage", { p_id: old.id })} onClose={onClose} />;
+  if (deleting) return <Confirm title={t("confirm_delete")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_usage", { p_id: old.id })} onClose={onClose} onBack={() => setDeleting(false)} />;
   return (
     <Dialog title={t("edit_used")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<><Button className="start" look="quiet" icon="trash" onClick={() => setDeleting(true)}>{t("delete")}</Button><Button type="submit" look="main" busy={job.busy}>{t("save")}</Button></>}>
       <TextField label={t("dish")} value={f.dish} maxLength={80} onChange={(dish) => setF({ ...f, dish })} />

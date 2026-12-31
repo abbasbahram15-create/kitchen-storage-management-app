@@ -198,8 +198,16 @@ public class MainActivity extends Activity {
     @SuppressLint("GestureBackNavigation")
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (offline.getVisibility() != View.VISIBLE && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        if (offline.getVisibility() == View.VISIBLE) {
+            super.onBackPressed();
+            return;
+        }
+        // An open form or question closes first. Only then does Back leave the tab.
+        web.evaluateJavascript("!!(window.axialBack && window.axialBack())", closed -> {
+            if ("true".equals(closed) || isDestroyed()) return;
+            if (web.canGoBack()) web.goBack();
+            else super.onBackPressed();
+        });
     }
 
     @Override

@@ -52,6 +52,9 @@ describe("stock", () => {
     for (const q of [0, -1, 0.0001, 1e12]) expect(await key(co.receive("Rice", q, 1)), String(q)).toBe("err.amount");
     expect(await key(co.receive("Rice", 1, -1))).toBe("err.cost");
     expect(await key(co.receive("Rice", 1, 1, day(3)))).toBe("err.date");
+    expect(await key(co.receive("Rice", 1, 1, "0026-12-28"))).toBe("err.year");
+    const between = (p_from: string, p_to: string) => key(rpc(co.manager, "list_receipts", { p_company: co.id, p_from, p_to }));
+    expect([await between(day(), day(-1)), await between(day(-401), day()), await between(day(-400), day())]).toEqual(["err.range_order", "err.range", "allowed"]);
     expect(await key(co.receive("  ", 1, 1))).toBe("err.item_name");
     expect(await key(co.receive("ًٌ", 1, 1))).toBe("err.item_name"); // only accent marks
     expect(await key(co.receive("Rice", 1, 1, day(), "box"))).toBe("err.unit");
@@ -114,6 +117,16 @@ describe("cost of food", () => {
     const off = sql(`select i.name, r.t, u.t, (i.received_qty - i.used_qty) * i.avg_cost from app.items i, lateral (select sum(total_cost) t from app.receipts where item_id = i.id) r,
       lateral (select coalesce(sum(cost), 0) t from app.usages where item_id = i.id) u where i.company_id = '${co.id}' and abs(r.t - u.t - (i.received_qty - i.used_qty) * i.avg_cost) > 0.0002`);
     expect(off).toBe("");
+  });
+  it("never prices anything below nothing when one cheap delivery pays for many earlier dishes", async () => {
+    await co.receive("Ice", 9.001, 0.7);
+    for (let n = 0; n < 9; n++) await co.use([["Ice", 1]], day(-1));
+    expect((await co.item("Ice")).avg_cost).toBeGreaterThanOrEqual(0);
+    await co.use([["Ice", 0.001]]);
+    const costs = (await rpc<any[]>(co.manager, "list_usages", { p_company: co.id, p_from: day(-1), p_to: day() })).filter((u) => u.item === "Ice").map((u) => u.cost);
+    expect(costs).toHaveLength(10);
+    expect(Math.min(...costs)).toBeGreaterThanOrEqual(0);
+    expect(costs.reduce((s, c) => s + c, 0)).toBeCloseTo(0.7, 4);
   });
   it("moves stock when the manager changes which item was used", async () => {
     await co.receive("Rice", 10, 10);

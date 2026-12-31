@@ -55,7 +55,7 @@ function build(lang: Lang) {
       return lang === "ar" && latin ? `\u2066${f.format(n)}\u2069` : f.format(n);
     },
     /** 1.2K, 3 مليون: for chart axes, where the title names the currency. */
-    short: (n: number) => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n),
+    short: (n: number) => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 2 }).format(n),
     date: (iso: string) => day(iso, { day: "numeric", month: "short", year: "numeric" }),
     dateShort: (iso: string) => day(iso, { day: "numeric", month: "short" }),
     dateLong: (iso: string) => day(iso, { weekday: "long", day: "numeric", month: "long" }),

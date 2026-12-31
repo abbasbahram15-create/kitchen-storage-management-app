@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { PASS, account, client, inDays, key, makeAdmin, makeCode, makeCompany, rpc, signIn, sql, unique } from "./helpers";
+import { PASS, account, client, day, inDays, key, makeAdmin, makeCode, makeCompany, rpc, signIn, sql, unique } from "./helpers";
 
 let admin: Awaited<ReturnType<typeof makeAdmin>>;
 beforeAll(async () => { admin = await makeAdmin(); });
@@ -66,6 +66,28 @@ describe("expiry", () => {
     await rpc(admin.c, "admin_update_company", { p_company: co.id, p_add_days: 30, p_locked: null, p_note: null });
     expect((Date.parse((await rpc(co.manager, "me")).company.expires_at) - Date.now()) / 864e5).toBeCloseTo(60, 1);
   });
+  it("renews once when the reply is lost and the same code is sent again", async () => {
+    const co = await makeCompany(admin.c), other = await makeCompany(admin.c);
+    const p_code = await makeCode(admin.c, 30);
+    const until = await rpc<string>(co.manager, "renew_with_code", { p_code });
+    expect(await rpc(co.manager, "renew_with_code", { p_code })).toBe(until);
+    expect((Date.parse(until) - Date.now()) / 864e5).toBeCloseTo(60, 1);
+    expect(await key(rpc(other.manager, "renew_with_code", { p_code }))).toBe("err.code_used");
+    sql(`update app.license_codes set redeemed_at = now() - interval '2 hours' where company_id = '${co.id}'`);
+    expect(await key(rpc(co.manager, "renew_with_code", { p_code }))).toBe("err.code_used");
+  });
+  it("lets the owner add days while the kitchen is saving", async () => {
+    const co = await makeCompany(admin.c);
+    for (let round = 0; round < 12; round++) {
+      sql(`insert into app.sent (company_id, id, body, at) values ('${co.id}', gen_random_uuid(), '[]', now() - interval '4 days')`);
+      const got = await Promise.all([
+        key(rpc(admin.c, "admin_update_company", { p_company: co.id, p_add_days: 1, p_locked: null, p_note: null, p_send: crypto.randomUUID() })),
+        key(rpc(co.storage, "add_receipt", { p_company: co.id, p_item: "Rice", p_unit: "kg", p_qty: 1, p_total: 1, p_on: day(), p_send: crypto.randomUUID() })),
+        key(rpc(co.storage, "help_send", { p_body: `Hello ${round}`, p_send: crypto.randomUUID() })),
+      ]);
+      expect(got).toEqual(["allowed", "allowed", "allowed"]);
+    }
+  });
   it("lets the owner take back days added by mistake", async () => {
     const co = await makeCompany(admin.c);
     const add = (p_add_days: number) => rpc(admin.c, "admin_update_company", { p_company: co.id, p_add_days, p_locked: null, p_note: null });
@@ -103,6 +125,11 @@ describe("owner", () => {
     expect(await rpc(co.chef, "help_list")).toHaveLength(2);
     expect((await rpc(co.chef, "me")).unread).toBe(0);
     expect(await rpc(co.storage, "help_list")).toHaveLength(0);
+    // Sent again after a lost reply, a message arrives once, in both directions.
+    const p_send = crypto.randomUUID(), back = crypto.randomUUID();
+    for (let n = 0; n < 2; n++) await rpc(co.storage, "help_send", { p_body: "Hello", p_send });
+    for (let n = 0; n < 2; n++) await rpc(admin.c, "admin_reply", { p_member: (await rpc(co.storage, "me")).member.id, p_body: "Hi", p_send: back });
+    expect((await rpc<any[]>(co.storage, "help_list")).map((m) => m.body)).toEqual(["Hello", "Hi"]);
   });
   it("must use the authenticator once one is set up", async () => {
     const a = await makeAdmin();

@@ -40,7 +40,7 @@ button { cursor: pointer; } a { color: var(--plum-lift); }
 input:not([type="radio"], [type="checkbox"]), select, textarea { inline-size: 100%; min-block-size: 44px; padding: .5rem .75rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); }
 textarea { min-block-size: 96px; resize: vertical; } input::placeholder { color: #7b8d94; }
 input[type="date"] { min-inline-size: 0; } input:disabled { background: var(--sunk); color: var(--soft); }
-[dir="rtl"] input[dir="ltr"] { text-align: end; } dialog:focus { outline: none; }
+[dir="rtl"] input[dir="ltr"] { text-align: end; } dialog:focus, .chart svg:focus:not(:focus-visible) { outline: none; }
 input[aria-invalid="true"] { border-color: var(--chilli); box-shadow: inset 0 0 0 1px var(--chilli); }
 .with-suffix { display: flex; align-items: center; position: relative; } .with-suffix > input { padding-inline-end: 3.25rem; } .with-suffix > span { position: absolute; inset-inline-end: .75rem; color: var(--soft); pointer-events: none; } .with-suffix > .icon-btn { position: absolute; inset-inline-end: 0; }
 /* The number runs left to right inside a page that runs right to left, so its end is on the other side from the unit. */
