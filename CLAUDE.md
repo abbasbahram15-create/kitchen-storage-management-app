@@ -43,7 +43,7 @@ npm run build && npm run e2e
 
 ## Publishing (what the owner means by "publish" or "update")
 
-The live database is the Supabase project `axialkitchen` (`cempsxntapwygvdgnuiq`). The same account has a second, empty project, and the owner has other projects in another account: leave those alone. The owner hosts the starter themselves; never touch their website.
+The live database is the Supabase project `axialkitchen` (`cempsxntapwygvdgnuiq`). It has been live since 2026-12-31 with migrations 1 to 3 and Android app number 1, so those files stay as they are. The same account has a second, empty project, and the owner has other projects in another account: leave those alone. The owner hosts the starter themselves; never touch their website.
 
 1. Run every check above.
 2. If there are new migrations, apply them to the live project first. They must also work with the version people are using now. Redeploy the `account` function if it changed, with JWT verification off (it checks callers itself).
@@ -55,6 +55,8 @@ The live database is the Supabase project `axialkitchen` (`cempsxntapwygvdgnuiq`
 Only when `site/` changed: send the owner `dist/site` as a zip to upload again, and make a new APK.
 
 ## First-time setup of the live system
+
+Steps 1, 3, 4 and 5 are done. Steps 2 and 6 are the owner's.
 
 1. Apply the migrations, then deploy the `account` function with JWT verification off. It needs no secrets of its own.
 2. In Authentication settings: "Allow new users to sign up" and anonymous sign-ins off, shortest password 8, "Require current password when updating" on, "Secure password change" off (it would send emails nobody gets), authenticator apps (TOTP) on. Under Rate limits, raise "Token refreshes" to at least 1000: it also covers signing in, and a whole building shares one internet address.

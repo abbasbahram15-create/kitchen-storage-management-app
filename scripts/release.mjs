@@ -62,7 +62,7 @@ if (what === "local") {
     if (!live.ok) fail(`the live database does not say which Android app is current (${live.status})`);
     if (!existsSync("android/keystore.properties")) fail("the signing key is missing. Put axialkitchen.keystore and keystore.properties in android/. A different key makes an app that phones refuse to install over the old one");
     run("gradle", ["--no-daemon", "-q", ":app:assembleRelease", ":app:lintRelease", `-Pstarter=${resolve(out, "site")}`], { cwd: "android" });
-    const from = "android/app/build/outputs/apk/release", { min_apk: now } = await live.json();
+    const from = "android/app/build/outputs/apk/release", { min_apk, apk_url } = await live.json(), now = apk_url ? min_apk : 0; // no address yet: this is the first one
     // The number inside the app that was built. Telling phones to install a higher one would stop them all.
     const version = JSON.parse(readFileSync(`${from}/output-metadata.json`, "utf8")).elements[0].versionCode;
     if (version <= now) fail(`phones already have Android app number ${now}. Raise versionCode in android/app/build.gradle above it, then run this again`);
