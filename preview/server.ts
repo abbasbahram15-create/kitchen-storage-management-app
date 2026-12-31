@@ -153,7 +153,7 @@ const api: Record<string, (p: any) => unknown> = {
     m.last_seen_at = ago(0);
     const c = find(companies, m.company_id);
     return { kind: "member", member: memberJson(m), config, unread: help.filter((h) => h.member_id === m.id && h.from_support && !h.read).length,
-      company: { id: c.id, slug: c.slug, name: c.name, currency: c.currency, expires_at: c.expires_at, status: status(c) } };
+      company: { id: c.id, slug: c.slug, name: c.name, expires_at: c.expires_at, status: status(c) } };
   },
   list_items(p) {
     const { perms } = guard(p.p_company, "items");
@@ -302,9 +302,9 @@ const api: Record<string, (p: any) => unknown> = {
     record(a, "member.edit", before, memberNote(m));
   },
   update_company(p) {
-    const a = guard(p.p_company, "manager"), c = find(companies, p.p_company), before = { name: c.name, currency: c.currency };
-    Object.assign(c, { name: text(p.p_name, 80, "company_name"), currency: p.p_currency });
-    record(a, "company.edit", before, { name: c.name, currency: c.currency });
+    const a = guard(p.p_company, "manager"), c = find(companies, p.p_company), before = { name: c.name };
+    c.name = text(p.p_name, 80, "company_name");
+    record(a, "company.edit", before, { name: c.name });
   },
   help_list() { const m = find(members, me() ?? ""); help.forEach((h) => { if (h.member_id === m.id && h.from_support) h.read = true; }); return thread(m.id); },
   help_send(p) { const m = find(members, me() ?? ""), body = String(p.p_body ?? "").trim(); if (!body) fail("message"); once(m.company_id, p.p_send, ["help", m.id, body], () => says(m.id, false, body)); },
@@ -386,9 +386,8 @@ function account(b: Row): unknown {
     const slug = String(b.slug ?? "").trim().toLowerCase(), k = usable(b.code), name = text(b.company, 80, "company_name");
     pass(b.password); text(b.full_name, 60, "full_name");
     if (!/^[a-z0-9][a-z0-9-]{2,29}$/.test(slug)) fail("slug");
-    if (!/^[A-Z]{3}$/.test(b.currency ?? "")) fail("currency");
     if (companies.some((c) => c.slug === slug)) fail("slug_taken");
-    const c = { id: id(), slug, name, currency: b.currency, expires_at: later(ago(0), k.days), locked: false, note: "", created_at: ago(0) };
+    const c = { id: id(), slug, name, expires_at: later(ago(0), k.days), locked: false, note: "", created_at: ago(0) };
     const m = join(c.id, "manager", FULL);
     companies.push(c); Object.assign(k, { redeemed_at: ago(0), company_id: c.id });
     record({ company: c.id, name: m.full_name, support: false }, "licence.start", null, { days: k.days, expires_at: c.expires_at });
@@ -464,7 +463,7 @@ window.fetch = async (url, init) => {
 const wave = (d: number, size: number) => Math.round((Math.sin(d * 2.4) + 1) / 2 * size);
 type Good = [name: string, qty: number, price: number, unit: string, low: number];
 function company(name: string, slug: string, team: [string, string, string, Row?][], daysLeft: number, born: number, note = "") {
-  const c = { id: id(), slug, name, currency: "USD", expires_at: ago(-daysLeft * DAY - HOUR), locked: false, note, created_at: ago(born * DAY) };
+  const c = { id: id(), slug, name, expires_at: ago(-daysLeft * DAY - HOUR), locked: false, note, created_at: ago(born * DAY) };
   companies.push(c);
   const ids = team.map(([full_name, username, role, perms], n) => {
     const m = { id: id(), company_id: c.id, username, full_name, role, active: true, last_seen_at: ago((n * 5 + 1) * HOUR / 2 + (daysLeft < 0 ? 3 * DAY : 0)), perms: role === "manager" ? FULL : rolePerms(role, perms ?? {}) };
@@ -481,7 +480,7 @@ function fill(c: Row, days: number, goods: Good[], menu: Record<string, [string,
     const date = addDays(today, -d), rest = new Date(`${date}T12:00:00`).getDay() === 5, at = (h: number) => new Date(Math.min(Date.parse(`${date}T00:00:00`) + h * HOUR, Date.now() - 6e4)).toISOString();
     if (d % 7 === days % 7) goods.forEach(([name, qty, price], k) => {
       if (d < 7 && short.includes(name)) return;
-      receipts.push({ id: id(), company_id: c.id, item_id: ids[name], qty, total: r3(Math.round(qty * price * (1 + ((k + d) % 4) * 0.04) * 100) / 100), date, note: k === 1 && d < 7 ? "Two boxes came late" : "", by: by[0], at: at(7 + k / 60), rev: 0 });
+      receipts.push({ id: id(), company_id: c.id, item_id: ids[name], qty, total: Math.round(qty * price * (1 + ((k + d) % 4) * 0.04) / 250) * 250, date, note: k === 1 && d < 7 ? "Two boxes came late" : "", by: by[0], at: at(7 + k / 60), rev: 0 });
       left[name] += qty;
     });
     for (const [m, hour] of [["breakfast", 8], ["lunch", 13], ["dinner", 19]] as const) {
@@ -501,7 +500,8 @@ function fill(c: Row, days: number, goods: Good[], menu: Record<string, [string,
   }
   Object.values(ids).forEach(settle);
 }
-const goods: Good[] = [["Basmati rice", 46, 1.6, "kg", 15], ["Chicken", 34, 3.4, "kg", 8], ["Lamb", 12, 12.5, "kg", 3], ["Tomatoes", 26, 0.9, "kg", 6], ["Cooking oil", 8, 2.4, "piece", 5], ["Eggs", 195, 0.15, "piece", 40], ["Onions", 14, 0.6, "kg", 3], ["Flatbread", 400, 0.1, "piece", 60], ["Lentils", 14, 1.5, "kg", 4], ["Tea", 1.4, 8, "kg", 0.3]];
+// Prices in dinars, rounded to 250, the smallest note.
+const goods: Good[] = [["Basmati rice", 46, 2250, "kg", 15], ["Chicken", 34, 4500, "kg", 8], ["Lamb", 12, 20000, "kg", 3], ["Tomatoes", 26, 1000, "kg", 6], ["Cooking oil", 8, 3000, "piece", 5], ["Eggs", 195, 225, "piece", 40], ["Onions", 14, 750, "kg", 3], ["Flatbread", 400, 125, "piece", 60], ["Lentils", 14, 2250, "kg", 4], ["Tea", 1.4, 10000, "kg", 0.3]];
 const menu: Record<string, [string, Record<string, number>][]> = {
   breakfast: [["Fried eggs and bread", { Eggs: 32, Flatbread: 40, "Cooking oil": 1, Tea: 0.2 }], ["Tomato omelette", { Eggs: 30, Tomatoes: 2, Flatbread: 38, Tea: 0.2 }]],
   lunch: [["Chicken biryani", { "Basmati rice": 7.5, Chicken: 9, Onions: 1.6, "Cooking oil": 1 }], ["Lamb stew with bread", { Lamb: 5.5, Flatbread: 45, Tomatoes: 4 }], ["Grilled chicken and rice", { "Basmati rice": 7, Chicken: 10, Tomatoes: 2 }], ["Lentil soup and rice", { Lentils: 4.5, "Basmati rice": 6, Onions: 1.4 }]],
@@ -524,7 +524,7 @@ for (const [code, days, by, note, redeemed, c, revoked] of [
   enter(main.ids[0]);
   const co = main.c.id, chicken = [...receipts].reverse().find((r) => r.company_id === co && named(r).item === "Chicken")!, stew = [...usages].reverse().find((u) => u.company_id === co && u.dish === "Tomato stew")!;
   record({ company: co, name: "Sara Karim", support: false }, "licence.renew", null, { days: 30, expires_at: main.c.expires_at });
-  api.update_receipt({ p_company: co, p_id: chicken.id, p_item: chicken.item_id, p_qty: chicken.qty, p_total: r3(chicken.total - 6), p_on: chicken.date, p_note: chicken.note, p_rev: 0 });
+  api.update_receipt({ p_company: co, p_id: chicken.id, p_item: chicken.item_id, p_qty: chicken.qty, p_total: chicken.total - 6000, p_on: chicken.date, p_note: chicken.note, p_rev: 0 });
   api.update_usage({ p_company: co, p_id: stew.id, p_item: stew.item_id, p_dish: "Tomato and onion stew", p_meal: stew.meal, p_qty: stew.qty, p_on: stew.date, p_rev: 0 });
   record({ company: co, name: "Sara Karim", support: false }, "member.add", null, memberNote(find(members, main.ids[3])));
   history.forEach((h, n) => { h.at = ago((history.length - n) * 9 * HOUR); });

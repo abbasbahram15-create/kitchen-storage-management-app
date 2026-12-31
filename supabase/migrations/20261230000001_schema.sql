@@ -1,5 +1,9 @@
 -- AxialKitchen schema. Tables live in "app", which the API does not expose.
 -- Clients can only call the permission-checked functions in "public".
+--
+-- Companies never mix. Every row carries its company_id, and every link between two such tables
+-- includes it, so the database itself refuses a row that points at another company's data.
+-- All amounts of a company are Iraqi dinars.
 
 create extension if not exists pgcrypto with schema extensions;
 
@@ -32,7 +36,6 @@ create table app.companies (
   id uuid primary key default gen_random_uuid(),
   slug text not null unique check (slug ~ '^[a-z0-9][a-z0-9-]{2,29}$'),
   name text not null check (char_length(name) between 1 and 80),
-  currency text not null default 'USD' check (currency ~ '^[A-Z]{3}$'),
   expires_at timestamptz not null,
   locked boolean not null default false,
   admin_note text not null default '' check (char_length(admin_note) <= 1000),
@@ -56,6 +59,7 @@ create table app.members (
   last_seen_at timestamptz,
   created_at timestamptz not null default now(),
   unique (company_id, username),
+  unique (id, company_id),
   check (p_reports = 0 or sees_prices)
 );
 create unique index members_one_manager on app.members (company_id) where role = 'manager';
@@ -94,16 +98,18 @@ create table app.items (
   -- Kept in step with receipts and usages by app.settle()
   received_qty numeric(16,3) not null default 0,
   used_qty numeric(16,3) not null default 0,
-  avg_cost numeric(24,10) not null default 0,
+  avg_cost numeric(24,10) not null default 0 check (avg_cost >= 0),
   full_qty numeric(16,3) not null default 0, -- in stock right after the latest delivery
   created_at timestamptz not null default now(),
-  unique (company_id, name_key)
+  check (used_qty >= 0 and used_qty <= received_qty), -- never less than nothing in stock
+  unique (company_id, name_key),
+  unique (id, company_id)
 );
 
 create table app.receipts (
   id uuid primary key default gen_random_uuid(),
   company_id uuid not null references app.companies (id),
-  item_id uuid not null references app.items (id),
+  item_id uuid not null,
   qty numeric(12,3) not null check (qty > 0),
   total_cost numeric(16,3) not null check (total_cost >= 0),
   received_on date not null,
@@ -111,7 +117,8 @@ create table app.receipts (
   by_id uuid not null,
   by_name text not null,
   rev integer not null default 1, -- goes up with every correction
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  foreign key (item_id, company_id) references app.items (id, company_id)
 );
 create index receipts_item on app.receipts (item_id, received_on);
 create index receipts_company on app.receipts (company_id, received_on desc);
@@ -119,17 +126,18 @@ create index receipts_company on app.receipts (company_id, received_on desc);
 create table app.usages (
   id uuid primary key default gen_random_uuid(),
   company_id uuid not null references app.companies (id),
-  item_id uuid not null references app.items (id),
+  item_id uuid not null,
   dish_id uuid not null, -- the same for every item used in one dish entry
   dish text not null check (char_length(dish) between 1 and 120),
   meal text not null check (meal in ('breakfast', 'lunch', 'dinner')),
   qty numeric(12,3) not null check (qty > 0),
-  cost numeric(18,4) not null default 0,
+  cost numeric(18,4) not null default 0 check (cost >= 0),
   used_on date not null,
   by_id uuid not null,
   by_name text not null,
   rev integer not null default 1, -- goes up with every correction
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  foreign key (item_id, company_id) references app.items (id, company_id)
 );
 create index usages_item on app.usages (item_id, used_on);
 create index usages_company on app.usages (company_id, used_on desc);
@@ -140,7 +148,8 @@ create table app.contractors (
   company_id uuid not null references app.companies (id),
   name text not null check (char_length(name) between 1 and 80),
   name_key text not null generated always as (app.name_key(name)) stored check (name_key <> ''),
-  unique (company_id, name_key)
+  unique (company_id, name_key),
+  unique (id, company_id)
 );
 
 create table app.headcounts (
@@ -154,14 +163,18 @@ create table app.headcounts (
   by_name text not null,
   rev integer not null default 1, -- goes up with every correction
   created_at timestamptz not null default now(),
-  unique (company_id, served_on, meal)
+  unique (company_id, served_on, meal),
+  unique (id, company_id)
 );
 
 create table app.contractor_counts (
-  headcount_id uuid not null references app.headcounts (id) on delete cascade,
-  contractor_id uuid not null references app.contractors (id),
+  company_id uuid not null references app.companies (id),
+  headcount_id uuid not null,
+  contractor_id uuid not null,
   workers integer not null check (workers between 1 and 1000000),
-  primary key (headcount_id, contractor_id)
+  primary key (headcount_id, contractor_id),
+  foreign key (headcount_id, company_id) references app.headcounts (id, company_id) on delete cascade,
+  foreign key (contractor_id, company_id) references app.contractors (id, company_id)
 );
 create index contractor_counts_contractor on app.contractor_counts (contractor_id);
 
@@ -191,11 +204,12 @@ create index history_company on app.history (company_id, id desc);
 create table app.help_messages (
   id bigint generated always as identity primary key,
   company_id uuid not null references app.companies (id),
-  member_id uuid not null references app.members (id),
+  member_id uuid not null,
   from_support boolean not null,
   body text not null check (char_length(body) between 1 and 2000),
   created_at timestamptz not null default now(),
-  read_at timestamptz
+  read_at timestamptz,
+  foreign key (member_id, company_id) references app.members (id, company_id)
 );
 create index help_member on app.help_messages (member_id, id);
 create index help_company on app.help_messages (company_id);

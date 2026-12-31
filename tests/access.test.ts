@@ -24,7 +24,7 @@ const calls: Record<string, Record<string, unknown>> = {
   update_headcount: { p_id: anyId, p_on: day(), p_meal: "lunch", p_customers: 1, p_employees: 0, p_contractors: [] }, delete_headcount: { p_id: anyId },
   update_item: { p_id: anyId, p_name: "X", p_unit: "kg", p_low: null }, delete_item: { p_id: anyId },
   update_member: { p_id: anyId, p_full_name: "X", p_role: "chef", p_perms: {}, p_active: true },
-  update_company: { p_name: "X", p_currency: "USD" },
+  update_company: { p_name: "X" },
   can_add_member: { p_username: "abc", p_full_name: "X", p_role: "chef", p_perms: {} }, can_set_password: { p_member: anyId },
 };
 const adminCalls: Record<string, Record<string, unknown>> = {
@@ -50,7 +50,7 @@ describe("who can call what", () => {
     expect(error).toBeTruthy();
   });
   it("keeps the service functions away from signed-in people", async () => {
-    const { error } = await co.manager.rpc("svc_redeem", { p_code: "x", p_user: anyId, p_slug: "x", p_name: "x", p_username: "x", p_full_name: "x", p_currency: "USD" });
+    const { error } = await co.manager.rpc("svc_redeem", { p_code: "x", p_user: anyId, p_slug: "x", p_name: "x", p_username: "x", p_full_name: "x" });
     expect(error?.code).toBe("42501");
   });
   it("limits the chef to food used, people and stock", async () => {

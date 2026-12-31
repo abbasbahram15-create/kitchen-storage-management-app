@@ -86,7 +86,7 @@ export async function makeCode(admin: SupabaseClient, days = 30) {
 /** A paid company with a manager, a chef and a storage keeper, all signed in. */
 export async function makeCompany(admin: SupabaseClient) {
   const slug = unique("co");
-  await account({ action: "redeem", code: await makeCode(admin), slug, company: "Test Kitchen", username: "boss", full_name: "Boss", password: PASS, currency: "USD" });
+  await account({ action: "redeem", code: await makeCode(admin), slug, company: "Test Kitchen", username: "boss", full_name: "Boss", password: PASS });
   const manager = await signIn("boss", slug);
   const id = (await rpc(manager, "me")).company.id as string;
   for (const role of ["chef", "storage"])

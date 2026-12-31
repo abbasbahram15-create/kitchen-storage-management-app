@@ -5,7 +5,7 @@ let admin: Awaited<ReturnType<typeof makeAdmin>>;
 beforeAll(async () => { admin = await makeAdmin(); });
 
 const redeem = (code: string, slug = unique("lc")) =>
-  account({ action: "redeem", code, slug, company: "مطبخ بغداد", username: "boss", full_name: "Boss", password: PASS, currency: "IQD" });
+  account({ action: "redeem", code, slug, company: "مطبخ بغداد", username: "boss", full_name: "Boss", password: PASS });
 
 describe("codes", () => {
   it("makes many codes that are all different and readable", async () => {
@@ -18,7 +18,7 @@ describe("codes", () => {
     const code = await makeCode(admin.c, 30);
     await redeem(` ${code.toLowerCase().replaceAll("-", " ")} `, slug);
     const me = await rpc(await signIn("boss", slug), "me");
-    expect(me.company).toMatchObject({ name: "مطبخ بغداد", currency: "IQD", status: "active" });
+    expect(me.company).toMatchObject({ name: "مطبخ بغداد", status: "active" });
     expect((Date.parse(me.company.expires_at) - Date.now()) / 864e5).toBeCloseTo(30, 1);
   });
   it("works once, even when two people race", async () => {

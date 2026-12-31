@@ -108,7 +108,6 @@ Deno.serve(async (req) => {
         p_name: text(body.company),
         p_username: text(body.username).toLowerCase(),
         p_full_name: text(body.full_name),
-        p_currency: text(body.currency),
       };
       const pass = password(body.password);
       await rpc("svc_check_code", { p_code: text(body.code) });

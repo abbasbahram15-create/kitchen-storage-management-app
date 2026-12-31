@@ -48,6 +48,30 @@ describe("stock", () => {
     await edit(8);
     expect((await co.item("Rice")).left).toBe(0);
   });
+  it("takes no number below zero anywhere, on the way in or in the tables", async () => {
+    const co = await makeCompany(admin.c), on = day();
+    await co.receive("Rice", 10, 10000); await co.use([["Rice", 2]]);
+    const rice = await co.item("Rice"), one = (t: string) => sql(`select id from app.${t} where company_id = '${co.id}'`);
+    await rpc(co.chef, "add_headcount", { p_company: co.id, p_on: on, p_meal: "dinner", p_customers: 5, p_employees: 0 });
+    const delivery = { p_id: one("receipts"), p_item: rice.id, p_qty: 10, p_total: 10000, p_on: on, p_note: "" }, meal = { p_meal: "lunch", p_on: on }, people = { ...meal, p_customers: 5, p_employees: 5, p_contractors: [] };
+    const before = JSON.stringify(await co.items());
+    for (const bad of [-1, -0.0004, -1e9, "-Infinity"]) {
+      const tries: [string, object, string][] = [
+        ["add_receipt", { p_item: "Rice", p_unit: "kg", p_qty: bad, p_total: 5, p_on: on }, "err.amount"], ["add_receipt", { p_item: "Rice", p_unit: "kg", p_qty: 5, p_total: bad, p_on: on }, "err.cost"],
+        ["update_receipt", { ...delivery, p_qty: bad }, "err.amount"], ["update_receipt", { ...delivery, p_total: bad }, "err.cost"],
+        ["add_usage", { ...meal, p_dish: "X", p_lines: [{ item: rice.id, qty: bad }] }, "err.amount"], ["update_usage", { ...meal, p_id: one("usages"), p_item: rice.id, p_dish: "X", p_qty: bad }, "err.amount"],
+        ["update_item", { p_id: rice.id, p_name: "Rice", p_unit: "kg", p_low: bad }, "err.amount"],
+        ["add_headcount", { ...people, p_contractors: [{ name: "C", workers: bad }] }, "err.people"], ["update_headcount", { ...people, p_id: one("headcounts"), p_contractors: [{ name: "C", workers: bad }] }, "err.people"],
+      ];
+      if (bad === -1) for (const part of ["p_customers", "p_employees"]) tries.push(["add_headcount", { ...people, [part]: bad }, "err.people"], ["update_headcount", { ...people, p_id: one("headcounts"), [part]: bad }, "err.people"]);
+      for (const [name, args, says] of tries) expect(await key(rpc(co.manager, name, { p_company: co.id, ...args })), `${name} ${JSON.stringify(args)}`).toBe(says);
+    }
+    for (const price of ["price_month", "price_year"]) expect(await key(rpc(admin.c, "admin_save_config", { p: { price_month: "100", price_year: "1000", [price]: "-5" } }))).toBe("err.cost");
+    expect(JSON.stringify(await co.items())).toBe(before);
+    // Even written straight into the tables.
+    for (const [table, change] of [["receipts", "qty = -1"], ["receipts", "total_cost = -1"], ["usages", "qty = -1"], ["usages", "cost = -1"], ["items", "used_qty = received_qty + 1"], ["items", "avg_cost = -1"], ["items", "low_level = -1"], ["headcounts", "customers = -1"], ["headcounts", "employees = -1"]])
+      expect(() => sql(`update app.${table} set ${change} where company_id = '${co.id}'`), `${table} ${change}`).toThrow(/check constraint/);
+  });
   it("refuses empty, negative, huge and future entries", async () => {
     for (const q of [0, -1, 0.0001, 1e12]) expect(await key(co.receive("Rice", q, 1)), String(q)).toBe("err.amount");
     expect(await key(co.receive("Rice", 1, -1))).toBe("err.cost");

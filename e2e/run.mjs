@@ -82,13 +82,14 @@ const parts = {
     await omar.getByRole("heading", { name: "Received" }).waitFor();
     await click(omar, "Add delivery");
     await omar.getByRole("combobox", { name: "Item" }).fill("Basmati rice"); await fill(omar, "Amount", "40");
-    await fill(omar, "Price per kg", "1.25"); assert.equal(await omar.getByLabel("Total cost").inputValue(), "50");
+    // Dinars: three digits after a dot are thousands, and big numbers get their commas on leaving the box.
+    await fill(omar, "Price per kg", "1.250"); assert.equal(await omar.getByLabel("Total cost").inputValue(), "50,000");
     await shot(omar, "receipt-phone");
-    await fill(omar, "Total cost", "60"); assert.equal(await omar.getByLabel("Price per kg").inputValue(), "1.5");
+    await fill(omar, "Total cost", "60000"); await omar.getByLabel("Total cost").blur(); assert.deepEqual([await omar.getByLabel("Total cost").inputValue(), await omar.getByLabel("Price per kg").inputValue()], ["60,000", "1,500"]);
     await click(omar, "Save and add another"); await toast(omar, "Basmati rice");
     await omar.getByRole("combobox", { name: "Item" }).fill("Eggs"); await omar.getByRole("radio", { name: "Pieces" }).check();
-    await fill(omar, "Amount", "٣٠"); await fill(omar, "Total cost", "6"); await click(omar, "Save");
-    await toast(omar, "Eggs"); await omar.locator(".row-side", { hasText: "30 pcs" }).waitFor(); await fits(omar, "received");
+    await fill(omar, "Amount", "٣٠"); await fill(omar, "Total cost", "٦٥٠٠"); assert.equal(await omar.getByLabel("Price per piece").inputValue(), "216.67"); await click(omar, "Save");
+    await toast(omar, "Eggs"); const eggs = omar.locator(".row", { hasText: "30 pcs" }); await eggs.waitFor(); assert.match(await eggs.innerText(), /IQD\s6,500, IQD\s217\/piece/); await fits(omar, "received");
     assert.equal(await omar.getByRole("link", { name: "Used" }).count(), 0);
 
     const ali = await person("chef", { phone: true });
@@ -123,9 +124,9 @@ const parts = {
   async "a month of data: charts, Excel, Arabic"() {
     const admin = await makeAdmin();
     const co = await makeCompany(admin.c);
-    await rpc(co.manager, "update_company", { p_company: co.id, p_name: "مطبخ شركة الرافدين", p_currency: "USD" });
-    const goods = [["أرز بسمتي", 60, 1.4, "kg"], ["دجاج", 45, 2.9, "kg"], ["لحم غنم", 20, 9.5, "kg"], ["طماطم", 30, 0.8, "kg"], ["زيت طبخ", 24, 1.9, "piece"], ["بيض", 180, 0.12, "piece"], ["بصل", 25, 0.5, "kg"]];
-    for (let w = 4; w >= 0; w--) await Promise.all(goods.map(([n, q, c, u], k) => co.receive(n, q, +(q * c * (1 + (k + w) % 3 * 0.05)).toFixed(2), day(-w * 7 - 1), u)));
+    await rpc(co.manager, "update_company", { p_company: co.id, p_name: "مطبخ شركة الرافدين" });
+    const goods = [["أرز بسمتي", 60, 2250, "kg"], ["دجاج", 45, 4500, "kg"], ["لحم غنم", 20, 20000, "kg"], ["طماطم", 30, 1000, "kg"], ["زيت طبخ", 24, 3000, "piece"], ["بيض", 180, 225, "piece"], ["بصل", 25, 750, "kg"]];
+    for (let w = 4; w >= 0; w--) await Promise.all(goods.map(([n, q, c, u], k) => co.receive(n, q, Math.round(q * c * (1 + (k + w) % 3 * 0.05) / 250) * 250, day(-w * 7 - 1), u)));
     const items = await co.items(); const id = (n) => items.find((i) => i.name === n).id;
     const jobs = [];
     for (let d = 34; d >= 0; d--) for (const [meal, dish, lines] of [["breakfast", "بيض مقلي", [["بيض", 22], ["زيت طبخ", 1]]], ["lunch", d % 2 ? "برياني دجاج" : "تبسي لحم", d % 2 ? [["أرز بسمتي", 6], ["دجاج", 8.5]] : [["لحم غنم", 2.6], ["طماطم", 5]]], ["dinner", "مرق طماطم", [["طماطم", 1.2], ["بصل", 2.1], ["زيت طبخ", 1]]]]) {
@@ -211,6 +212,10 @@ const parts = {
     // A date typed as tomorrow is refused by its own field.
     await item.fill("Rice"); await boss.keyboard.press("Escape"); await form.getByRole("radio", { name: "Kilograms" }).check(); await fill(boss, "Amount", "3"); await fill(boss, "Total cost", "10"); assert.equal(await boss.getByLabel("Price per kg").inputValue(), "3.33");
     await fill(boss, "Received on", day(1)); await click(boss, "Save"); await form.locator(".field-error", { hasText: "not in the future" }).waitFor(); await fill(boss, "Received on", day());
+    // No number box takes a minus sign, typed or pasted, whichever minus it is.
+    const noMinus = async (p, scope, label) => { const box = scope.getByLabel(label, { exact: true }).first(), was = await box.inputValue(); for (const bad of ["-5", "−5", "–5", "٥-", "5-", "(5)", "1e3"]) { await box.evaluate((e, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, v); e.dispatchEvent(new Event("input", { bubbles: true })); }, bad); assert.equal(await box.inputValue(), was, `${label} took ${bad}`); } await box.fill(""); await box.press("-"); await box.press("7"); assert.equal(await box.inputValue(), "7", label); await box.fill(was); };
+    for (const label of ["Amount", "Price per kg", "Total cost"]) await noMinus(boss, form, label);
+    await fill(boss, "Total cost", "10");
     // The reply is lost, Save is pressed again, and it is there once.
     await boss.route("**/rpc/add_receipt", async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
     await click(boss, "Save"); await boss.getByRole("alert").filter({ hasText: "Can't reach the server" }).waitFor();
@@ -343,6 +348,37 @@ const parts = {
     const chefCode = await makeCode(admin.c, 30); await rpc(await (async () => { const { signIn: enter } = await import("../tests/helpers.ts"); return enter("boss", co.slug, "another-horse-8"); })(), "renew_with_code", { p_code: chefCode });
     await phone.goto(`${app.url}/start`); await fill(phone, "Code", chefCode); await click(phone, "Continue"); await phone.getByRole("alert").filter({ hasText: "your company is open" }).waitFor();
     const own = await person("owner date"); await own.goto(`${app.url}/admin`); await fill(own, "Email", admin.email); await fill(own, "Password", PASS); await click(own, "Sign in"); await tab(own, "Codes"); await click(own, "Make codes"); await own.getByLabel("Must be used before the end of").fill(""); await own.locator("dialog").getByRole("button", { name: "Make codes" }).click(); await own.getByRole("alert").filter({ hasText: "from today on" }).waitFor();
+  },
+  async "two kitchens on one computer"() {
+    const admin = await makeAdmin(), pc = await person("shared pc");
+    const make = async (mark, size) => {
+      const co = await makeCompany(admin.c), send = (who, name, args) => rpc(co[who], name, { p_company: co.id, ...args });
+      await send("storage", "add_receipt", { p_item: "Rice", p_unit: "kg", p_qty: 100, p_total: 1000 * size, p_on: day(), p_note: mark });
+      await send("chef", "add_usage", { p_dish: `Stew ${mark}`, p_meal: "lunch", p_on: day(), p_lines: [{ item: (await co.item("Rice")).id, qty: 10 }] });
+      await send("chef", "add_headcount", { p_on: day(), p_meal: "lunch", p_customers: size, p_employees: 0, p_contractors: [{ name: `Crew ${mark}`, workers: 2 }] });
+      await send("manager", "update_company", { p_name: `Kitchen ${mark}` }); await rpc(co.manager, "help_send", { p_body: `Hello ${mark}` });
+      await account({ action: "add_member", company: co.id, username: "extra", full_name: `Extra ${mark}`, role: "chef", password: PASS }, co.manager);
+      return co;
+    };
+    const [a, b] = await Promise.all([make("only-a", 111), make("only-b", 222)]);
+    /** Everything shown on every tab, and everything this window keeps. */
+    const walk = async () => {
+      let text = "";
+      for (const w of ["Overview", "Received", "Used", "Available", "Customers", "Users", "History", "Settings", "Help"]) { await tab(pc, w); await pc.locator("h1:visible").first().waitFor(); await pc.waitForTimeout(350); await pc.locator(".loading").waitFor({ state: "detached" }); text += await pc.locator("body").innerText(); }
+      return text + await pc.evaluate(() => JSON.stringify(sessionStorage) + [...document.querySelectorAll("input, textarea")].map((e) => e.value).join(" "));
+    };
+    const only = (text, mine, theirs, when) => { assert.ok(text.split(mine).length > 8, `${when}: ${mine} is missing`); assert.ok(!text.includes(theirs), `${when}: ${theirs} is still there: ${text.slice(Math.max(0, text.indexOf(theirs) - 80), text.indexOf(theirs) + 40)}`); };
+    const unfinished = async (mark) => { await tab(pc, "Received"); await click(pc, "Add delivery"); await fill(pc, "Note (optional)", `half typed ${mark}`); await pc.keyboard.press("Escape"); await tab(pc, "Help"); await pc.getByRole("textbox").fill(`half typed ${mark}`); };
+
+    await signIn(pc, a.slug, "boss"); await pc.getByRole("heading", { name: "Overview" }).waitFor(); await unfinished("only-a"); only(await walk(), "only-a", "only-b", "first manager");
+    await pc.locator("aside").getByRole("button", { name: "Sign out" }).click(); await pc.getByRole("link", { name: "Enter your code" }).waitFor();
+    await signIn(pc, b.slug, "boss"); await pc.getByRole("heading", { name: "Overview" }).waitFor(); await unfinished("only-b"); only(await walk(), "only-b", "only-a", "second manager");
+    await tab(pc, "Overview"); const [file] = await Promise.all([pc.waitForEvent("download"), click(pc, "Export to Excel")]); await file.saveAs(`${shots}only-b.xlsx`);
+    const cells = execFileSync("unzip", ["-p", `${shots}only-b.xlsx`], { encoding: "latin1" }); assert.ok(cells.includes("only-b")); assert.ok(!cells.includes("only-a"));
+    // Another window signs the first manager in again while this one sleeps: this one wakes up as theirs, and clean.
+    const session = await a.manager.auth.getSession(); await tab(pc, "Help");
+    await pc.evaluate((s) => { localStorage.setItem("axialkitchen-session", s); document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); }, JSON.stringify(session.data.session));
+    await pc.locator("aside", { hasText: "Kitchen only-a" }).waitFor(); only(await walk(), "only-a", "only-b", "after waking up");
   },
 };
 

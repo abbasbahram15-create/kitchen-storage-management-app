@@ -38,6 +38,8 @@ written to a history the manager can read. One manager plus at most 10 active us
   An item keeps one unit.
 - **Used:** dish, meal, date, and one or more items. Cannot exceed what is available.
 - **Available:** received minus used, per item, with a low-stock level.
+- **Money:** a kitchen's amounts are Iraqi dinars, shown whole. 1.250 and 1,250 are both read as 1250.
+- **Nothing below zero:** no amount, cost or number of people, in the forms, the functions or the tables.
 - **Cost of used food:** moving average cost, worked out again in date order after every change, so later
   fixes correct old costs. Food dated before the delivery it came from takes that delivery's price.
   Cost of food used plus the value of what is left always equals what was paid.

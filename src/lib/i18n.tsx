@@ -10,11 +10,7 @@ const DAYS: Record<Lang, Partial<Record<Intl.LDMLPluralRule, string>>> = {
   ar: { zero: "أقل من يوم", one: "يوم واحد", two: "يومان", few: "{n} أيام", many: "{n} يوماً", other: "{n} يوم" },
 };
 
-/** Currencies people here write with an Arabic symbol. */
-const ARABIC = new Set(["IQD", "AED", "SAR", "QAR", "KWD", "BHD", "OMR", "JOD", "EGP", "LBP", "SYP"]);
-
 function build(lang: Lang) {
-  const ARABIC_SYMBOL = lang === "ar" ? ARABIC : new Set<string>();
   // Western digits in both languages, matching what people type and what Excel shows.
   const locale = lang === "ar" ? "ar-u-nu-latn-ca-gregory" : "en-GB";
   const rules = new Intl.PluralRules(lang);
@@ -29,7 +25,9 @@ function build(lang: Lang) {
   const days = (n: number, after = false) =>
     (after && lang === "ar" && n === 2 ? "يومين" : DAYS[lang][rules.select(n)] ?? DAYS[lang].other!).replace("{n}", number(n));
   const dayOf = (stamp: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(new Date(stamp));
-  const own = (currency: string) => new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  // The decimals are said out loud because browsers disagree about the dinar: Safari would write 1,250.000.
+  const dinars = (most: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "IQD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 0, maximumFractionDigits: most });
+  const whole = dinars(0), fine = dinars(2);
   return {
     lang, locale, t, number, fence,
     dir: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr",
@@ -42,19 +40,9 @@ function build(lang: Lang) {
     qty: (n: number, unit: string) => `${number(n)} ${t(unit !== "piece" ? "kg" : rules.select(n) === "few" ? "pieces" : "piece")}`,
     /** Joins short facts on one line. */
     comma: lang === "ar" ? "، " : ", ",
-    /** How many decimals a price is kept to: two, or three for the likes of the Kuwaiti dinar. */
-    places: (currency: string) => Math.max(2, own(currency)),
-    /** How many decimals the currency is shown with: none for the Iraqi dinar, two for the dollar. */
-    decimals: own,
-    /** Money, with a third decimal when the amount is a small price per unit. */
-    money: (n: number, currency: string, unitPrice = false) => {
-      const latin = !ARABIC_SYMBOL.has(currency);
-      const base = new Intl.NumberFormat(latin ? "en-US" : locale, { style: "currency", currency, currencyDisplay: "narrowSymbol" });
-      const f = unitPrice ? new Intl.NumberFormat(latin ? "en-US" : locale, { style: "currency", currency, currencyDisplay: "narrowSymbol", maximumFractionDigits: 3 }) : base;
-      // Dollar-style amounts read left to right even inside Arabic text.
-      return lang === "ar" && latin ? `\u2066${f.format(n)}\u2069` : f.format(n);
-    },
-    /** 1.2K, 3 مليون: for chart axes, where the title names the currency. */
+    /** Iraqi dinars, whole as they are paid. Only a price per unit under 100 shows a fraction. */
+    money: (n: number, unitPrice = false) => (unitPrice && n < 100 ? fine : whole).format(n),
+    /** 1.2K, 3 مليون: for chart axes, where the title says dinars. */
     short: (n: number) => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 2 }).format(n),
     date: (iso: string) => day(iso, { day: "numeric", month: "short", year: "numeric" }),
     dateShort: (iso: string) => day(iso, { day: "numeric", month: "short" }),

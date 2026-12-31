@@ -1,19 +1,18 @@
 import { useRef, useState } from "react";
 import type { Item, Receipt, Unit } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { isoDay, newSend, parseAmount, parseNumber, tidy, useDraft } from "../lib/tools";
+import { cashText, isoDay, newSend, parseAmount, parseCash, tidy, useDraft } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
 import { AlreadySaved, Button, Choice, Combo, Confirm, DateField, Dialog, Empty, NumberField, RangePicker, Show, TextField, fold, isKey, now, useJob, useRange, useToast } from "../ui/kit";
 import { Day, Days, Row } from "./shared";
 
 export function Received() {
-  const { t, qty, money, comma } = useI18n();
-  const { perms, manager, company } = useWorkspace();
+  const { t, qty, money: cash, comma } = useI18n();
+  const { perms, manager } = useWorkspace();
   const [range, setRange] = useRange("7");
   const [open, setOpen] = useState<Receipt | "new" | null>(null);
   const list = useList<Receipt[]>("list_receipts", { p_from: range.from, p_to: range.to });
   const add = perms.received >= 2 && <Button look="main" icon="plus" onClick={() => setOpen("new")}>{t("add_delivery")}</Button>;
-  const cash = (n: number, unit = false) => money(n, company.currency, unit);
   return (
     <>
       <header className="page-head"><h1>{t("received")}</h1><RangePicker value={range} onChange={setRange} />{add}</header>
@@ -44,30 +43,27 @@ function ReceiptForm({ old, onClose }: { old: Receipt | null; onClose: () => voi
   const toast = useToast();
   const items = useList<Item[]>("list_items").data ?? [];
   const [draft, changeDraft, clearDraft] = useDraft<Form>(`receipt-${company.id}`, () => ({ item: "", unit: "kg", qty: "", price: "", total: "", typed: "total", on: isoDay(), note: "", send: newSend() }));
-  const { places } = i;
-  // Prices are kept to the currency's own decimals, and small ones to four so they do not vanish.
-  const decimals = places(company.currency), exact = decimals > 2;
-  const asPrice = (n: number) => tidy(n, n >= 1 ? decimals : 4);
-  const [edit, setEdit] = useState<Form>(() => ({ item: old?.item ?? "", unit: old?.unit ?? "kg", qty: tidy(old?.qty ?? 0), price: asPrice(old?.unit_cost ?? 0), total: tidy(old?.total ?? 0), typed: "total", on: old?.date ?? isoDay(), note: old?.note ?? "", send: "" }));
+  const [edit, setEdit] = useState<Form>(() => ({ item: old?.item ?? "", unit: old?.unit ?? "kg", qty: tidy(old?.qty ?? 0), price: cashText(old?.unit_cost ?? 0, 2), total: cashText(old?.total ?? 0), typed: "total", on: old?.date ?? isoDay(), note: old?.note ?? "", send: "" }));
   const f = old ? edit : draft;
   const change = old ? (c: Partial<Form>) => setEdit((e) => ({ ...e, ...c })) : changeDraft;
   const [deleting, setDeleting] = useState(false);
   const again = useRef(false);
   const known = items.find((x) => fold(x.name) === fold(f.item));
 
-  // Dinars of Kuwait, Jordan, Bahrain and Oman have three decimals, so 1,250 is unclear there.
-  const cash = exact ? parseAmount : parseNumber;
-  // Whichever price was typed last leads; the other follows the amount.
+  // Whichever price was typed last leads; the other follows the amount. What is paid is whole dinars,
+  // but the price of one egg out of a tray may need a fraction.
   const follow = (next: Form): Partial<Form> => {
-    const q = parseAmount(next.qty), lead = cash(next[next.typed]);
+    const q = parseAmount(next.qty), lead = parseCash(next[next.typed]);
     const other = next.typed === "price" ? "total" : "price";
-    return { [other]: q && lead !== null ? (next.typed === "price" ? tidy(q * lead, decimals) : asPrice(lead / q)) : "" };
+    return { [other]: q && lead !== null ? (next.typed === "price" ? cashText(q * lead) : cashText(lead / q, 2)) : "" };
   };
   const set = (c: Partial<Form>) => change({ ...c, ...follow({ ...f, ...c }) });
+  /** On leaving a price, 1500000 becomes 1,500,000. */
+  const neat = () => { const n = parseCash(f[f.typed]); if (n !== null) set({ [f.typed]: cashText(n, f.typed === "price" ? 2 : 0) }); };
 
   const job = useJob(async () => {
-    const qty = parseAmount(f.qty), total = cash(f.total);
-    const values = { p_qty: qty, p_total: total, p_on: f.on, p_note: f.note };
+    const qty = parseAmount(f.qty), total = parseCash(f.total);
+    const values = { p_qty: qty, p_total: total === null ? null : Math.round(total), p_on: f.on, p_note: f.note };
     if (old) await send("update_receipt", { p_id: old.id, p_item: known?.id ?? null, p_rev: old.rev, ...values });
     else await send("add_receipt", { p_item: f.item, p_unit: known?.unit ?? f.unit, p_send: f.send, ...values });
     toast(`${t("saved")}: ${i.fence(known?.name ?? f.item.trim())}${i.comma}${amount(qty ?? 0, known?.unit ?? f.unit)}`);
@@ -85,8 +81,8 @@ function ReceiptForm({ old, onClose }: { old: Receipt | null; onClose: () => voi
       <Choice label={t("measured_in")} value={unit} disabled={!!known || !!old} onChange={(u) => change({ unit: u })} options={[{ value: "kg", label: t("unit_kg") }, { value: "piece", label: t("unit_piece") }]} />
       <NumberField exact label={t("amount")} suffix={t(unit)} value={f.qty} onChange={(qty) => set({ qty })} />
       <div className="pair">
-        <NumberField exact={exact} label={t(unit === "kg" ? "price_per_kg" : "price_per_piece")} suffix={company.currency} value={f.price} onChange={(price) => set({ price, typed: "price" })} />
-        <NumberField exact={exact} label={t("total_cost")} suffix={company.currency} value={f.total} onChange={(total) => set({ total, typed: "total" })} />
+        <NumberField label={t(unit === "kg" ? "price_per_kg" : "price_per_piece")} suffix={t("iqd")} value={f.price} onBlur={neat} onChange={(price) => set({ price, typed: "price" })} />
+        <NumberField label={t("total_cost")} suffix={t("iqd")} value={f.total} onBlur={neat} onChange={(total) => set({ total, typed: "total" })} />
       </div>
       <p className="field-help">{t("price_hint")}</p>
       <DateField label={t("received_on")} value={f.on} onChange={(on) => change({ on })} />

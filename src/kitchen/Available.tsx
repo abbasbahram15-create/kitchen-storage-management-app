@@ -19,7 +19,7 @@ export function StockTag({ state }: { state: "out" | "low" }) {
 
 export function Available() {
   const { t, qty, money } = useI18n();
-  const { manager, company } = useWorkspace();
+  const { manager } = useWorkspace();
   const [find, setFind] = useState("");
   const [only, setOnly] = useState<"all" | "low" | "out">("all");
   const [open, setOpen] = useState<Item | null>(null);
@@ -43,7 +43,7 @@ export function Available() {
                 <div className="pans">
                   {rows.map(({ i, s }) => {
                     const inner = <><Pan level={(i.left ?? 0) / (i.full || 1)} tone={s} /><strong>{qty(i.left ?? 0, i.unit)}</strong><b><bdi>{i.name}</bdi></b>{s !== "ok" && <StockTag state={s} />}
-                      <small>{t("received_n", { n: qty(i.received ?? 0, i.unit) })}<br />{t("used_n", { n: qty(i.used ?? 0, i.unit) })}{i.value !== undefined && <><br />{t("worth", { n: money(i.value, company.currency) })}</>}</small></>;
+                      <small>{t("received_n", { n: qty(i.received ?? 0, i.unit) })}<br />{t("used_n", { n: qty(i.used ?? 0, i.unit) })}{i.value !== undefined && <><br />{t("worth", { n: money(i.value) })}</>}</small></>;
                     return manager ? <button type="button" className="pan-cell" key={i.id} onClick={() => setOpen(i)}>{inner}</button> : <div className="pan-cell" key={i.id}>{inner}</div>;
                   })}
                 </div>
@@ -59,7 +59,7 @@ export function Available() {
 
 function ItemForm({ item, onClose }: { item: Item; onClose: () => void }) {
   const { t, money, qty } = useI18n();
-  const { company } = useWorkspace();
+  
   const send = useSend();
   const toast = useToast();
   const [name, setName] = useState(item.name);
@@ -75,7 +75,7 @@ function ItemForm({ item, onClose }: { item: Item; onClose: () => void }) {
     <Dialog title={t("edit_item")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<><Button className="start" look="quiet" icon="trash" onClick={() => setDeleting(true)}>{t("delete")}</Button><Button type="submit" look="main" busy={job.busy}>{t("save")}</Button></>}>
       <TextField label={t("item_name")} value={name} maxLength={80} onChange={setName} />
       <Choice label={t("measured_in")} value={unit} onChange={setUnit} options={[{ value: "kg", label: t("unit_kg") }, { value: "piece", label: t("unit_piece") }]} />
-      <NumberField exact label={t("low_level")} suffix={t(unit)} value={low} onChange={setLow} help={item.avg_cost !== undefined && item.avg_cost > 0 ? t("avg_price", { n: `${money(item.avg_cost, company.currency, true)}${t(item.unit === "kg" ? "per_kg" : "per_piece")}` }) : undefined} />
+      <NumberField exact label={t("low_level")} suffix={t(unit)} value={low} onChange={setLow} help={item.avg_cost !== undefined && item.avg_cost > 0 ? t("avg_price", { n: `${money(item.avg_cost, true)}${t(item.unit === "kg" ? "per_kg" : "per_piece")}` }) : undefined} />
     </Dialog>
   );
 }

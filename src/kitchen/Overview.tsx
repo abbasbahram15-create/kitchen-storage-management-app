@@ -22,14 +22,13 @@ function byWeek(days: Day[]): Day[] {
 
 export function Overview() {
   const i = useI18n();
-  const { t, number, qty, money, short, date, dateShort } = i;
+  const { t, number, qty, money: cash, short, date, dateShort } = i;
   const { company, base, perms } = useWorkspace();
   const send = useSend();
   const toast = useToast();
   const [range, setRange] = useRange("30");
   const query = useList<Report>("report", { p_from: range.from, p_to: range.to });
   const items = useList<Item[]>("list_items", {}, perms.available > 0).data ?? [];
-  const cash = (n: number) => money(n, company.currency);
   const job = useJob(async () => {
     const { workbook } = await import("../lib/excel");
     if (await saveFile(`AxialKitchen-${company.slug}-${range.from}-${range.to}.xlsx`, await workbook(i, company, perms, range, send))) toast(t("exported"));
@@ -61,7 +60,7 @@ export function Overview() {
               {nothing ? <div className="panel"><Empty title={t("overview_empty")} text={t("overview_empty_text")} /></div> : (
                 <div className="figures">
                   <div className="wide-figure">
-                    <Figure title={`${t(weekly ? "chart_money_week" : "chart_money")} (${company.currency})`} legend={moneySeries.map((s) => s.label)} head={[t("date"), t("received"), t("used")]} rows={days.map((d, n) => [labels[n].long, cash(d.received), cash(d.used)])}>
+                    <Figure title={`${t(weekly ? "chart_money_week" : "chart_money")} (${t("iqd")})`} legend={moneySeries.map((s) => s.label)} head={[t("date"), t("received"), t("used")]} rows={days.map((d, n) => [labels[n].long, cash(d.received), cash(d.used)])}>
                       <Columns title={t(weekly ? "chart_money_week" : "chart_money")} labels={labels} series={moneySeries} format={cash} tick={short} />
                     </Figure>
                   </div>

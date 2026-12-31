@@ -95,7 +95,7 @@ export interface Config { price_month: number; price_year: number; whatsapp: str
 export interface Perms { received: number; used: number; available: number; customers: number; reports: number; prices: boolean }
 export type Role = "manager" | "chef" | "storage" | "custom";
 export interface Member { id: string; username: string; full_name: string; role: Role; active: boolean; last_seen_at: string | null; perms: Perms }
-export interface Company { id: string; slug: string; name: string; currency: string; expires_at: string; status: "active" | "expired" | "locked" }
+export interface Company { id: string; slug: string; name: string; expires_at: string; status: "active" | "expired" | "locked" }
 export type Me =
   | { kind: "none" }
   | { kind: "admin"; verified: boolean; config: Config; unread: number }

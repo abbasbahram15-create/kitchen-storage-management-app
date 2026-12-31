@@ -4,7 +4,7 @@ import { Navigate, Route, Routes } from "react-router";
 import type { Session } from "@supabase/supabase-js";
 import { AppError, call, onRefusal, signedOut, supabase, type Config, type Me } from "./lib/api";
 import { useI18n } from "./lib/i18n";
-import { apkVersion, clearDrafts } from "./lib/tools";
+import { apkVersion, clearDrafts, someoneElse } from "./lib/tools";
 import { useUpdateNeeded } from "./lib/update";
 import { FULL } from "./lib/workspace";
 import { Kitchen } from "./kitchen/Kitchen";
@@ -46,8 +46,10 @@ export function App() {
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
-      // However it ended, the next person on this device starts clean. Someone who did not ask for it is told.
-      if (event === "SIGNED_OUT") { clearDrafts(); client.clear(); if (!leaving) toast(say.current("signed_out")); }
+      // The next person on this device starts clean, however the last one left: also when another window
+      // changed who is signed in while this one slept. Someone who did not ask to leave is told.
+      if (event === "SIGNED_OUT" || (s && someoneElse(s.user.id))) { clearDrafts(); client.clear(); }
+      if (event === "SIGNED_OUT" && !leaving) toast(say.current("signed_out"));
       setSession(s);
     });
     return () => data.subscription.unsubscribe();

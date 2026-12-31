@@ -8,11 +8,11 @@ import { Day, Days, Row, groupBy } from "./shared";
 
 export function Used() {
   const { t, qty, money, comma } = useI18n();
-  const { perms, manager, company } = useWorkspace();
+  const { perms, manager } = useWorkspace();
   const [range, setRange] = useRange("7");
   const [open, setOpen] = useState<Usage | "new" | null>(null);
   const list = useList<Usage[]>("list_usages", { p_from: range.from, p_to: range.to });
-  const cost = (rows: Usage[]) => perms.prices ? money(rows.reduce((s, r) => s + (r.cost ?? 0), 0), company.currency) : "";
+  const cost = (rows: Usage[]) => perms.prices ? money(rows.reduce((s, r) => s + (r.cost ?? 0), 0)) : "";
   return (
     <>
       <header className="page-head"><h1>{t("used")}</h1><RangePicker value={range} onChange={setRange} />{perms.used >= 2 && <Button look="main" icon="plus" onClick={() => setOpen("new")}>{t("add_food")}</Button>}</header>
@@ -23,7 +23,7 @@ export function Used() {
               {groupBy(day, (r) => r.dish_id).map(([key, lines]) => (
                 <section className="dish" key={key}>
                   <header><h3><bdi>{lines[0].dish}</bdi><small>{t(lines[0].meal)}. {t("by_dish", { name: [...new Set(lines.map((l) => l.by))].join(comma) })}</small></h3><strong className="num">{cost(lines)}</strong></header>
-                  <ul className="rows">{lines.map((u) => <Row key={u.id} onOpen={manager ? () => setOpen(u) : undefined} main={<bdi>{u.item}</bdi>} side={<>{qty(u.qty, u.unit)}{u.cost !== undefined && <span className="soft">{comma}<bdi>{money(u.cost, company.currency)}</bdi></span>}</>} />)}</ul>
+                  <ul className="rows">{lines.map((u) => <Row key={u.id} onOpen={manager ? () => setOpen(u) : undefined} main={<bdi>{u.item}</bdi>} side={<>{qty(u.qty, u.unit)}{u.cost !== undefined && <span className="soft">{comma}<bdi>{money(u.cost)}</bdi></span>}</>} />)}</ul>
                 </section>
               ))}
             </Day>

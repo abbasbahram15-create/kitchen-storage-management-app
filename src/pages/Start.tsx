@@ -1,21 +1,20 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { account, signIn, signInAddress } from "../lib/api";
-import { CURRENCIES } from "../lib/currencies";
 import { useI18n } from "../lib/i18n";
 import { digits } from "../lib/tools";
-import { Button, PasswordField, Problem, SelectField, TextField, isKey, useJob } from "../ui/kit";
+import { Button, PasswordField, Problem, TextField, isKey, useJob } from "../ui/kit";
 import { Gate } from "./SignIn";
 
 /** Latin letters of the company's name as a first guess for its ID. */
 const idFrom = (name: string) => name.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/, "");
 
 export function Start() {
-  const { t, days, lang } = useI18n();
+  const { t, days } = useI18n();
   const go = useNavigate();
   const [code, setCode] = useState("");
   const [good, setGood] = useState(0);
-  const [f, setF] = useState({ company: "", slug: "", touched: false, currency: "IQD", full_name: "", username: "", password: "" });
+  const [f, setF] = useState({ company: "", slug: "", touched: false, full_name: "", username: "", password: "" });
   const set = (k: keyof typeof f) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   const check = useJob(async () => setGood((await account<{ days: number }>({ action: "check_code", code })).days));
   const open = useJob(async () => {
@@ -54,7 +53,6 @@ export function Start() {
       <form onSubmit={(e) => { e.preventDefault(); void open.go(); }}>
         <TextField label={t("company_name")} value={f.company} maxLength={80} required autoFocus onChange={(v) => setF((o) => ({ ...o, company: v, slug: o.touched ? o.slug : idFrom(v) }))} />
         <TextField label={t("company_id")} help={t("company_id_help")} value={f.slug} maxLength={30} {...plain} onChange={(v) => setF((o) => ({ ...o, slug: digits(v).toLowerCase(), touched: true }))} />
-        <SelectField label={t("currency")} value={f.currency} onChange={set("currency")}>{CURRENCIES.map((c) => <option key={c} value={c}>{new Intl.DisplayNames(lang, { type: "currency" }).of(c)} ({c})</option>)}</SelectField>
         <TextField label={t("your_name")} help={t("manager_note")} value={f.full_name} maxLength={60} required autoComplete="name" onChange={set("full_name")} />
         <TextField label={t("username")} help={t("username_help")} value={f.username} maxLength={30} autoComplete="username" {...plain} onChange={(v) => set("username")(digits(v).toLowerCase())} />
         <PasswordField label={t("password")} help={t("password_help")} value={f.password} onChange={set("password")} autoComplete="new-password" required />

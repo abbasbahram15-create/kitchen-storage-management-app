@@ -21,7 +21,7 @@ export function History() {
     if (typeof v === "boolean") return t(v ? "yes" : "no");
     if (key === "date") return i.date(String(v));
     if (key === "expires_at") return i.dayOf(String(v));
-    if (key === "total") return i.money(Number(v), company.currency);
+    if (key === "total") return i.money(Number(v));
     if (key === "unit") return t(v === "kg" ? "unit_kg" : "unit_piece");
     if (key === "role" || key === "meal") { const w = key === "role" ? `role_${v}` : String(v); return i.has(w) ? t(w) : w; }
     return typeof v === "number" ? i.number(v) : String(v);

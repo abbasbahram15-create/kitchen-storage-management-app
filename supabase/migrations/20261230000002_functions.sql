@@ -526,7 +526,7 @@ begin
       on conflict (company_id, name_key) do nothing;
     select id into v_id from app.contractors where company_id = p_company and name_key = app.name_key(v_name);
     begin
-      insert into app.contractor_counts values (p_head, v_id, l.workers::int);
+      insert into app.contractor_counts values (p_company, p_head, v_id, l.workers::int);
     exception when unique_violation then
       perform app.fail('contractor_twice', jsonb_build_object('name', v_name));
     end;
@@ -758,15 +758,13 @@ begin
   perform app.record(a, 'member.edit', app.member_json(m) - 'last_seen_at' - 'id', app.member_json(n) - 'last_seen_at' - 'id');
 end $$;
 
-create function public.update_company(p_company uuid, p_name text, p_currency text) returns void
+create function public.update_company(p_company uuid, p_name text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare a app.actor := app.guard(p_company, 'manager'); c app.companies;
 begin
-  if p_currency is null or p_currency !~ '^[A-Z]{3}$' then perform app.fail('currency'); end if;
   select * into c from app.companies where id = p_company for update;
-  update app.companies set name = app.text_or_fail(p_name, 80, 'company_name'), currency = p_currency where id = p_company;
-  perform app.record(a, 'company.edit', jsonb_build_object('name', c.name, 'currency', c.currency),
-    jsonb_build_object('name', p_name, 'currency', p_currency));
+  update app.companies set name = app.text_or_fail(p_name, 80, 'company_name') where id = p_company;
+  perform app.record(a, 'company.edit', jsonb_build_object('name', c.name), jsonb_build_object('name', p_name));
 end $$;
 
 -- Checks run as the caller before the account function touches the sign-in service.
@@ -815,7 +813,7 @@ begin
   if m.id is null then return jsonb_build_object('kind', 'none'); end if;
   select * into c from app.companies where id = m.company_id;
   return jsonb_build_object('kind', 'member', 'member', app.member_json(m), 'config', app.config_json(),
-    'company', jsonb_build_object('id', c.id, 'slug', c.slug, 'name', c.name, 'currency', c.currency,
+    'company', jsonb_build_object('id', c.id, 'slug', c.slug, 'name', c.name,
       'expires_at', c.expires_at,
       'status', case when c.locked then 'locked' when c.expires_at <= now() then 'expired' else 'active' end),
     'unread', (select count(*) from app.help_messages where member_id = m.id and from_support and read_at is null));
@@ -897,27 +895,26 @@ begin
   return k.days;
 end $$;
 
-create function public.svc_check_company(p_slug text, p_name text, p_username text, p_full_name text, p_currency text)
+create function public.svc_check_company(p_slug text, p_name text, p_username text, p_full_name text)
 returns void language plpgsql stable security definer set search_path = '' as $$
 begin
   perform app.text_or_fail(p_name, 80, 'company_name');
   perform app.text_or_fail(p_full_name, 60, 'full_name');
   if p_slug is null or p_slug !~ '^[a-z0-9][a-z0-9-]{2,29}$' then perform app.fail('slug'); end if;
   if p_username is null or p_username !~ '^[a-z0-9][a-z0-9._-]{2,29}$' then perform app.fail('username'); end if;
-  if p_currency is null or p_currency !~ '^[A-Z]{3}$' then perform app.fail('currency'); end if;
   if exists (select 1 from app.companies where slug = p_slug) then perform app.fail('slug_taken'); end if;
 end $$;
 
 create function public.svc_redeem(p_code text, p_user uuid, p_slug text, p_name text, p_username text,
-  p_full_name text, p_currency text) returns uuid
+  p_full_name text) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare k app.license_codes; c app.companies;
 begin
-  perform public.svc_check_company(p_slug, p_name, p_username, p_full_name, p_currency);
+  perform public.svc_check_company(p_slug, p_name, p_username, p_full_name);
   k := app.usable_code(p_code);
   begin
-    insert into app.companies (slug, name, currency, expires_at)
-      values (p_slug, app.text_or_fail(p_name, 80, 'company_name'), p_currency, now() + make_interval(days => k.days))
+    insert into app.companies (slug, name, expires_at)
+      values (p_slug, app.text_or_fail(p_name, 80, 'company_name'), now() + make_interval(days => k.days))
       returning * into c;
   exception when unique_violation then perform app.fail('slug_taken');
   end;
@@ -977,7 +974,7 @@ create function public.admin_companies() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform app.require_admin();
-  return (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'slug', c.slug, 'name', c.name, 'currency', c.currency,
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'slug', c.slug, 'name', c.name,
       'expires_at', c.expires_at, 'locked', c.locked, 'note', c.admin_note, 'created_at', c.created_at,
       'status', case when c.locked then 'locked' when c.expires_at <= now() then 'expired' else 'active' end,
       'users', (select count(*) from app.members m where m.company_id = c.id and m.active),

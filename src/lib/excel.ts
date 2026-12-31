@@ -11,10 +11,9 @@ const bold = (value: string): Cell => ({ value, fontWeight: "bold" });
 const day = (iso: string): Cell => ({ value: new Date(iso + "T00:00:00Z"), type: Date, format: "yyyy-mm-dd" });
 
 /** Everything the person may see for these dates, one sheet per tab, as real numbers and dates. */
-export async function workbook({ t, dir, decimals }: I18n, company: Company, perms: Perms, range: Range, send: Send): Promise<Blob> {
-  const after = decimals(company.currency);
-  const cash = (value: number): Cell => ({ value, format: after ? `#,##0.${"0".repeat(after)}` : "#,##0" });
-  const price = (value: number): Cell => ({ value, format: `#,##0.${"0".repeat(Math.max(2, after))}##` });
+export async function workbook({ t, dir }: I18n, company: Company, perms: Perms, range: Range, send: Send): Promise<Blob> {
+  const cash = (value: number): Cell => ({ value, format: "#,##0" });
+  const price = (value: number): Cell => ({ value, format: value < 100 && value % 1 ? "#,##0.00" : "#,##0" });
   const dates = { p_from: range.from, p_to: range.to };
   const [report, received, used, items, meals] = await Promise.all([
     send<Report>("report", dates),
@@ -31,7 +30,7 @@ export async function workbook({ t, dir, decimals }: I18n, company: Company, per
   });
   const sheets = [
     sheet(t("summary"), [34, 18, 18, 18], [
-      [bold(t("company")), company.name], [bold(t("from")), day(range.from)], [bold(t("to")), day(range.to)], [bold(t("currency")), company.currency], [],
+      [bold(t("company")), company.name], [bold(t("from")), day(range.from)], [bold(t("to")), day(range.to)], [bold(t("currency")), t("dinars")], [],
       [bold(t("spent")), cash(report.received)], [bold(t("food_cost")), cash(report.used)], [bold(t("people_fed")), ate],
       [bold(t("cost_person")), ate ? cash(report.used / ate) : null], [bold(t("stock_value")), cash(report.stock_value)], [],
       [bold(t("customers_n")), report.customers], [bold(t("employees")), report.employees], [bold(t("contractors")), report.workers], [],

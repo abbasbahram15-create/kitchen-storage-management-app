@@ -6,7 +6,8 @@ async function publishedBuild(): Promise<number> {
   return res.ok ? Number((await res.json()).build) || 0 : 0;
 }
 
-/** True as soon as a newer version is published, or the server refuses this one. */
+/** True when a newer version is published, or the server refuses this one. The server is asked for data every
+ *  minute and says so by itself, so the site is asked only now and then: its free plan counts every request. */
 export function useUpdateNeeded() {
   const [needed, setNeeded] = useState(false);
   useEffect(() => {
@@ -15,7 +16,7 @@ export function useUpdateNeeded() {
       if (document.visibilityState === "visible") publishedBuild().then((b) => b > BUILD && setNeeded(true), () => {});
     };
     check();
-    const timer = setInterval(check, 60_000);
+    const timer = setInterval(check, 600_000);
     document.addEventListener("visibilitychange", check);
     const off = onRefusal((key) => key === "err.update" && setNeeded(true));
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", check); off(); };

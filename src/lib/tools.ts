@@ -18,6 +18,14 @@ export function parseNumber(text: string): number | null {
 export const unclear = (text: string) => /^[1-9]\d{0,2},\d{3}$/.test(latin(text));
 export const parseAmount = (text: string) => (unclear(text) ? null : parseNumber(text));
 
+/** Reads dinars. Nobody pays a thousandth of one, so three digits after a comma or a dot are always thousands: 1.250 is 1,250. */
+export function parseCash(text: string): number | null {
+  const s = latin(text);
+  return parseNumber(/^[1-9]\d{0,2}([.,٬ ]\d{3})+$/.test(s) ? s.replace(/\D/g, "") : s);
+}
+/** 1250000 as 1,250,000, so a missing nought shows. Never three decimals, which would read as thousands. */
+export const cashText = (n: number, decimals: 0 | 2 = 0) => n.toLocaleString("en-US", { maximumFractionDigits: decimals });
+
 /** 0.1 + 0.2 style leftovers do not belong in a form field. */
 export const tidy = (n: number, decimals = 3) => String(Number(n.toFixed(decimals)));
 
@@ -67,6 +75,12 @@ export function useKept(name: string): [string, (v: string) => void] {
   const key = `draft-${name}`;
   const [value, setValue] = useState(() => sessionStorage.getItem(key) ?? "");
   return [value, (v) => { setValue(v); if (v) sessionStorage.setItem(key, v); else sessionStorage.removeItem(key); }];
+}
+/** True when this window last showed another person's data. */
+export function someoneElse(id: string) {
+  const last = sessionStorage.getItem("person");
+  sessionStorage.setItem("person", id);
+  return last !== null && last !== id;
 }
 export const clearDrafts = () => Object.keys(sessionStorage).filter((k) => k.startsWith("draft-")).forEach((k) => sessionStorage.removeItem(k));
 
