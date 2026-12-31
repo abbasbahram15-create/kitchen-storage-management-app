@@ -46,6 +46,8 @@ written to a history the manager can read. One manager plus at most 10 active us
   copy of an entry is refused. Changing an item's unit relabels past amounts, after asking.
 - **Customers:** per date and meal: customers, employees, and workers per contractor. Total is the sum.
 - **Overview:** money received, cost of food used, people fed, cost per person, charts, Excel export.
+- **Signing out** ends this device only, since a kitchen may share a login. A new password or removing a user
+  ends every device of that person. Nothing they typed or saw stays for the next person on the device.
 - **Expired or locked:** no data is readable except the company name and status; help messages and
   code entry still work.
 - **Update gate:** the client polls `/version.json`; the server also refuses calls from old builds.

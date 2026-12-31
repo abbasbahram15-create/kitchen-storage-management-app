@@ -304,7 +304,45 @@ const parts = {
     let asked = 0; chef.on("request", (r) => { if (r.url().includes("/rpc/") && !r.url().includes("public_config")) asked++; });
     await account({ action: "set_password", company: co.id, member: (await rpc(co.chef, "me")).member.id, password: "another-horse-7" }, co.manager);
     await fill(chef, "What was cooked", "Soup"); await chef.getByRole("combobox", { name: "Item" }).fill("Rice"); await chef.getByRole("option", { name: /Rice/ }).click(); await fill(chef, "Amount", "1"); await click(chef, "Save");
-    await toast(chef, "Your access has changed"); await chef.getByRole("link", { name: "Enter your code" }).waitFor(); await chef.waitForTimeout(1500); assert.ok(asked <= 12, `${asked} calls after being signed out`);
+    await toast(chef, "You have been signed out"); await chef.getByRole("link", { name: "Enter your code" }).waitFor(); assert.equal(await chef.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("draft-")).length), 0); await chef.waitForTimeout(1500); assert.ok(asked <= 12, `${asked} calls after being signed out`);
+  },
+  async "last check: slow internet, slow clock, shared devices"() {
+    const admin = await makeAdmin(); const co = await makeCompany(admin.c); await co.receive("Rice", 100, 200);
+    // A form closed while its save is on the way must not take the next one with it.
+    const boss = await person("manager slow"); await signIn(boss, co.slug, "boss"); await tab(boss, "Received"); const item = boss.getByRole("combobox", { name: "Item" });
+    const slow = (ms) => boss.route("**/rpc/add_receipt", async (r) => { const reply = await r.fetch(); await new Promise((ok) => setTimeout(ok, ms)); await r.fulfill({ response: reply }); }, { times: 1 });
+    const delivery = async (name, qty) => { await item.fill(name); await boss.keyboard.press("Enter"); await fill(boss, "Amount", qty); await fill(boss, "Total cost", "10"); };
+    await click(boss, "Add delivery"); await delivery("Mint", "5"); await slow(1500); await click(boss, "Save"); await boss.keyboard.press("Escape");
+    await click(boss, "Add delivery"); await delivery("Thyme", "7"); await toast(boss, "Mint"); await boss.waitForTimeout(200); assert.equal(await item.inputValue(), "Thyme");
+    await boss.keyboard.press("Escape"); await click(boss, "Add delivery"); assert.equal(await item.inputValue(), "Thyme");
+    await click(boss, "Save"); await click(boss, "Yes, save it too"); await toast(boss, "Thyme"); assert.deepEqual([(await co.item("Mint")).received, (await co.item("Thyme")).received], [5, 7]);
+    // Refused after it was closed: still said.
+    await tab(boss, "Used"); await click(boss, "Add food cooked"); await fill(boss, "What was cooked", "Soup"); await item.fill("Mint"); await boss.keyboard.press("Enter"); await fill(boss, "Amount", "5"); await co.use([["Mint", 3]]);
+    await boss.route("**/rpc/add_usage", async (r) => { const reply = await r.fetch(); await new Promise((ok) => setTimeout(ok, 800)); await r.fulfill({ response: reply }); }, { times: 1 }); await click(boss, "Save"); await boss.keyboard.press("Escape"); await toast(boss, "Not enough Mint");
+
+    // A name that is taken stays taken, however often the button is pressed and whatever the password.
+    await tab(boss, "Users"); await click(boss, "Add user"); const d = boss.locator("dialog"); await d.getByLabel("Name", { exact: true }).fill("Omar"); await d.getByLabel("Username", { exact: true }).fill("storage"); await d.getByLabel("Password", { exact: true }).fill(PASS);
+    for (let n = 0; n < 3; n++) { await d.getByRole("button", { name: "Add user" }).click(); await boss.waitForTimeout(400); } await boss.getByRole("alert").filter({ hasText: "taken" }).waitFor(); await boss.keyboard.press("Escape");
+
+    // The server says the pass has ended, in two windows at once: both get a new one and nobody is signed out.
+    const two = await boss.context().newPage(); two.setDefaultTimeout(8000); await two.goto(`${app.url}/available`); await two.getByRole("button", { name: /Rice/ }).waitFor();
+    const spoil = (p) => p.evaluate(() => { const k = "axialkitchen-session", s = JSON.parse(localStorage.getItem(k)); s.access_token = s.access_token.slice(0, -6) + "AAAAAA"; localStorage.setItem(k, JSON.stringify(s)); });
+    for (let round = 0; round < 3; round++) { await spoil(boss); await Promise.all([boss, two].map((p) => p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))))); await Promise.all([tab(boss, round % 2 ? "Received" : "Customers"), tab(two, round % 2 ? "Received" : "Customers")]); await boss.waitForTimeout(700); }
+    for (const p of [boss, two]) assert.equal(await p.getByRole("link", { name: "Enter your code" }).count(), 0);
+    await tab(boss, "Users"); await click(boss, "Add user"); await d.getByLabel("Name", { exact: true }).fill("Zain"); await d.getByLabel("Username", { exact: true }).fill("zain"); await spoil(boss); await d.getByRole("button", { name: "Add user" }).click(); await boss.getByText("Zain can sign in now").waitFor(); await click(boss, "Close");
+
+    // Signing out here leaves the other phone alone, says nothing alarming, and the next person starts clean.
+    const phone = await person("manager phone", { phone: true }); await signIn(phone, co.slug, "boss"); await phone.getByRole("heading", { name: "Overview" }).waitFor();
+    await two.close(); await tab(boss, "Used"); await click(boss, "Add food cooked"); await fill(boss, "What was cooked", "Secret stew"); await boss.keyboard.press("Escape"); await boss.locator("aside").getByRole("button", { name: "Sign out" }).click(); await boss.getByRole("link", { name: "Enter your code" }).waitFor(); await boss.waitForTimeout(300); assert.equal(await boss.locator(".toast", { hasText: "signed out" }).count(), 0);
+    await tab(phone, "Received"); await phone.getByText("Thyme").first().waitFor();
+    // Signed out while the device slept: told on waking, and nothing of theirs is left.
+    await click(phone, "Add delivery"); await fill(phone, "Note (optional)", "private"); await phone.keyboard.press("Escape");
+    await account({ action: "set_password", company: co.id, member: (await rpc(co.manager, "me")).member.id, password: "another-horse-8" }, co.manager);
+    await phone.evaluate(() => { const k = "axialkitchen-session", s = JSON.parse(localStorage.getItem(k)); s.expires_at = 1; localStorage.setItem(k, JSON.stringify(s)); }); await phone.reload(); await toast(phone, "You have been signed out"); assert.equal(await phone.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("draft-")).length), 0);
+    // A finger slid over a chart leaves nothing behind after a tap elsewhere; an old code says only that it is used.
+    const chefCode = await makeCode(admin.c, 30); await rpc(await (async () => { const { signIn: enter } = await import("../tests/helpers.ts"); return enter("boss", co.slug, "another-horse-8"); })(), "renew_with_code", { p_code: chefCode });
+    await phone.goto(`${app.url}/start`); await fill(phone, "Code", chefCode); await click(phone, "Continue"); await phone.getByRole("alert").filter({ hasText: "your company is open" }).waitFor();
+    const own = await person("owner date"); await own.goto(`${app.url}/admin`); await fill(own, "Email", admin.email); await fill(own, "Password", PASS); await click(own, "Sign in"); await tab(own, "Codes"); await click(own, "Make codes"); await own.getByLabel("Must be used before the end of").fill(""); await own.locator("dialog").getByRole("button", { name: "Make codes" }).click(); await own.getByRole("alert").filter({ hasText: "from today on" }).waitFor();
   },
 };
 

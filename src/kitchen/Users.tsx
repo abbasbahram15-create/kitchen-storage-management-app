@@ -4,7 +4,7 @@ import { useI18n } from "../lib/i18n";
 import { copyText, digits, makePassword } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
-import { Button, Choice, Confirm, Dialog, PasswordField, Show, TextField, isKey, useJob, useToast } from "../ui/kit";
+import { Button, Choice, Confirm, Dialog, PasswordField, Show, TextField, fold, isKey, useJob, useToast } from "../ui/kit";
 import { Row } from "./shared";
 
 const roleWord = (r: Role): Word => `role_${r}`;
@@ -62,12 +62,16 @@ function AddUser({ onClose }: { onClose: () => void }) {
   const [role, setRole] = useState<Role>("chef");
   const [perms, setPerms] = useState(NONE);
   const [done, setDone] = useState(false);
+  const send = useSend();
   const tried = useRef("");
   const job = useJob(async () => {
     const body = { action: "add_member", company: company.id, ...f, role, perms }, same = JSON.stringify(body);
     try { await account(body); } catch (e) {
-      // The first try may have arrived although its reply did not. If they can sign in with this password, it did.
-      if (!isKey(e, "err.username_taken") || tried.current !== same) { tried.current = same; throw e; }
+      if (isKey(e, "err.network") || isKey(e, "err.unknown")) tried.current = same;
+      // The first try may have arrived although its reply did not. Then this very person is in the list and can sign in.
+      if (!isKey(e, "err.username_taken") || tried.current !== same) throw e;
+      const all = await send<Member[]>("list_members", {});
+      if (!all.some((m) => m.active && m.username === f.username.trim() && m.role === role && fold(m.full_name) === fold(f.full_name))) throw e;
       await checkPassword(signInAddress(f.username, company.slug), f.password).catch(() => { throw e; });
     }
   }, () => setDone(true));

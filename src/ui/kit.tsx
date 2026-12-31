@@ -225,9 +225,13 @@ export function Confirm({ title, text, action, look = "danger", keep, run, onClo
 }
 export const Problem = ({ text }: { text: string }) => <p className="problem" role="alert"><Icon name="alert" />{text}</p>;
 
-/** Runs one save at a time, words any refusal, then refreshes what is on screen. */
+/** Runs one save at a time, words any refusal, then refreshes what is on screen. When the form was closed while
+ *  its save was on the way, it leaves the next form alone, and a refusal is said in a toast instead. */
 export function useJob(run: () => Promise<unknown>, done?: () => void) {
   const i = useI18n();
+  const toast = useToast();
+  const shown = useRef(true);
+  useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [raw, setRaw] = useState<unknown>(null);
@@ -240,13 +244,13 @@ export function useJob(run: () => Promise<unknown>, done?: () => void) {
     try {
       await latest.current();
       client.invalidateQueries();
-      done?.();
-      return true;
+      if (shown.current) done?.();
+      return shown.current;
     } catch (e) {
       if (!(e instanceof AppError)) console.error(e);
       // Someone else was quicker, or an earlier try did arrive: show how things stand.
       if (["err.sent_before", "err.changed", "err.missing", "err.network", "err.code_used", "err.username_taken"].some((k) => isKey(e, k))) client.invalidateQueries();
-      setRaw(e);
+      if (shown.current) setRaw(e); else toast(problem(i, e));
       return false;
     } finally { running.current = false; setBusy(false); }
   };

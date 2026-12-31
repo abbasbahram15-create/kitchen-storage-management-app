@@ -56,6 +56,7 @@ function MakeCodes({ onClose }: { onClose: () => void }) {
     const p_days = parseNumber(days), p_count = parseNumber(count);
     if (!p_days || !Number.isInteger(p_days)) throw new AppError("err.days");
     if (!p_count || !Number.isInteger(p_count)) throw new AppError("err.count");
+    if (!until) throw new AppError("err.redeem_by");
     // The end of the chosen day where the owner is.
     setMade(await call<LicenceCode[]>("admin_create_codes", { p_count, p_days, p_redeem_by: new Date(`${until}T23:59:59`).toISOString(), p_note: note }));
   });

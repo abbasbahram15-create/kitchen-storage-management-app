@@ -31,19 +31,32 @@ function refuse(message: string | undefined, detail: unknown): AppError {
   return new AppError(message, vars);
 }
 
+/** A device with a slow clock keeps its pass past the end. Gets a fresh one and says whether to try again. */
+async function renewed(): Promise<boolean> {
+  const { error } = await supabase.auth.refreshSession();
+  // Discarded: another window of the app was quicker, and its pass is as good.
+  if (!error || error.name === "AuthRefreshDiscardedError") return true;
+  if (error.name === "AuthRetryableFetchError" || error.status === 429) throw new AppError("err.network");
+  return false;
+}
+
 export async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   let { data, error, status } = await supabase.rpc(name, args);
-  if (status === 401) {
-    // A device with a slow clock keeps its pass past the end. A fresh one shows whether they are still signed in.
-    const { error: lost } = await supabase.auth.refreshSession();
-    if (lost) throw lost.name === "AuthRetryableFetchError" ? new AppError("err.network") : refuse("err.signin", null);
-    ({ data, error, status } = await supabase.rpc(name, args));
-  }
+  if (status === 401 && await renewed()) ({ data, error, status } = await supabase.rpc(name, args));
   if (!error) return data as T;
   throw refuse(status === 401 ? "err.signin" : error.message, error.details);
 }
 
-export async function account<T>(body: Record<string, unknown>): Promise<T> {
+/** After a refusal: asks once whether this device is still signed in. Only a clear no counts, not a lost connection
+ *  and not a late answer meant for the person before. */
+export async function signedOut(): Promise<boolean> {
+  const who = async () => (await supabase.auth.getSession()).data.session?.user.id;
+  const before = await who();
+  if (!before) return false;
+  try { await call("me"); return false; } catch (e) { return e instanceof AppError && e.key === "err.signin" && await who() === before; }
+}
+
+export async function account<T>(body: Record<string, unknown>, again = true): Promise<T> {
   const token = (await supabase.auth.getSession()).data.session?.access_token;
   let res: Response;
   try {
@@ -54,6 +67,7 @@ export async function account<T>(body: Record<string, unknown>): Promise<T> {
     });
   } catch { throw new AppError("err.network"); }
   const data = await res.json().catch(() => ({}));
+  if (data.error === "err.signin" && token && again && await renewed()) return account(body, false);
   if (!res.ok) throw refuse(data.error ?? "err.unknown", data.detail);
   return data as T;
 }

@@ -31,6 +31,7 @@ export function Start() {
     localStorage.setItem("company", f.slug.trim().toLowerCase());
     if (!open) await enter();
   }, () => go("/", { replace: true }));
+  const said = (job: { error: string; raw: unknown }) => (isKey(job.raw, "err.code_used") ? `${job.error} ${t("code_yours")}` : job.error);
   const plain = { autoCapitalize: "none", autoCorrect: "off", spellCheck: false, dir: "ltr" as const, required: true };
 
   if (!good)
@@ -39,7 +40,7 @@ export function Start() {
         <h1>{t("enter_code")}</h1>
         <form onSubmit={(e) => { e.preventDefault(); void check.go(); }}>
           <TextField label={t("code")} help={t("code_help")} value={code} onChange={(v) => setCode(digits(v).toUpperCase())} autoFocus maxLength={40} {...plain} autoCapitalize="characters" />
-          {check.error && <Problem text={check.error} />}
+          {check.error && <Problem text={said(check)} />}
           <Button type="submit" look="main" busy={check.busy}>{t("code_check")}</Button>
         </form>
         <p className="gate-foot"><span>{t("start_renew")}</span> <Link to="/signin">{t("signin")}</Link></p>
@@ -57,7 +58,7 @@ export function Start() {
         <TextField label={t("your_name")} help={t("manager_note")} value={f.full_name} maxLength={60} required autoComplete="name" onChange={set("full_name")} />
         <TextField label={t("username")} help={t("username_help")} value={f.username} maxLength={30} autoComplete="username" {...plain} onChange={(v) => set("username")(digits(v).toLowerCase())} />
         <PasswordField label={t("password")} help={t("password_help")} value={f.password} onChange={set("password")} autoComplete="new-password" required />
-        {open.error && <Problem text={open.error} />}
+        {open.error && <Problem text={said(open)} />}
         <Button type="submit" look="main" busy={open.busy}>{t("open_account")}</Button>
       </form>
     </Gate>

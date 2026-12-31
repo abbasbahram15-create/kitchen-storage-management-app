@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
 import { Icon } from "./icons";
 
@@ -53,6 +53,13 @@ export function Columns({ labels, series, stacked, format, tick, title }: { labe
   const [ref, w] = useWidth();
   const [on, setOn] = useState<number | null>(null);
   const tip = useId();
+  const showing = on !== null;
+  useEffect(() => {
+    if (!showing) return;
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOn(null); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [showing, ref]);
   const H = 220, B = 26, T = 10, axis = lang === "ar" ? 62 : 48;
   const n = labels.length;
   const totals = labels.map((_, k) => stacked ? series.reduce((s, x) => s + x.values[k], 0) : Math.max(...series.map((x) => x.values[k])));

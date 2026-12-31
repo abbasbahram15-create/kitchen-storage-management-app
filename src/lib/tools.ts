@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 /** Arabic and Persian digits as 0-9, for codes and names the server only knows that way. */
 export const digits = (text: string) => text
@@ -43,9 +43,11 @@ export const newSend = () => crypto.randomUUID();
  *  The date and meal of an earlier day are not brought back, or today's food would land on the wrong day. */
 export function useDraft<T extends { on: string }>(name: string, empty: () => T): [T, (change: Partial<T>) => void, (keep?: Partial<T>) => void] {
   const key = `draft-${name}`;
+  const kept = useRef<string | null>(null);
   const [value, setValue] = useState<T>(() => {
     try {
-      const { day, ...saved } = JSON.parse(sessionStorage.getItem(key) ?? "{}");
+      kept.current = sessionStorage.getItem(key);
+      const { day, ...saved } = JSON.parse(kept.current ?? "{}");
       if (day !== isoDay()) { delete saved.on; delete saved.meal; }
       if (!saved.on) delete saved.on;
       return { ...empty(), ...saved };
@@ -53,10 +55,11 @@ export function useDraft<T extends { on: string }>(name: string, empty: () => T)
   });
   const change = useCallback((part: Partial<T>) => setValue((v) => {
     const next = { ...v, ...part };
-    sessionStorage.setItem(key, JSON.stringify({ ...next, day: isoDay() }));
+    sessionStorage.setItem(key, kept.current = JSON.stringify({ ...next, day: isoDay() }));
     return next;
   }), [key]);
-  const clear = (keep?: Partial<T>) => { sessionStorage.removeItem(key); setValue({ ...empty(), ...keep }); };
+  // A save that ends after its form was closed must not throw away what was typed in the next one.
+  const clear = (keep?: Partial<T>) => { if (sessionStorage.getItem(key) === kept.current) sessionStorage.removeItem(key); setValue({ ...empty(), ...keep }); };
   return [value, change, clear];
 }
 /** Text that survives closing the page and the forced update. */

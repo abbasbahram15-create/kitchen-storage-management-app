@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, Route, Routes } from "react-router";
 import type { Session } from "@supabase/supabase-js";
-import { AppError, call, onRefusal, supabase, type Config, type Me } from "./lib/api";
+import { AppError, call, onRefusal, signedOut, supabase, type Config, type Me } from "./lib/api";
 import { useI18n } from "./lib/i18n";
 import { apkVersion, clearDrafts } from "./lib/tools";
 import { useUpdateNeeded } from "./lib/update";
@@ -17,14 +17,12 @@ import { Logo, Pan } from "./ui/icons";
 
 const Owner = lazy(() => import("./owner/Owner").then((m) => ({ default: m.Owner })));
 
+let leaving = false;
+/** Signs out of this device only: others in the kitchen may share the login. Works without internet too. */
 export function useSignOut() {
-  const client = useQueryClient();
   return async () => {
-    clearDrafts();
-    const { error } = await supabase.auth.signOut();
-    // Without internet the server cannot be told, but this device must still forget the account.
-    if (error) await supabase.auth.signOut({ scope: "local" });
-    client.clear();
+    leaving = true;
+    try { await supabase.auth.signOut({ scope: "local" }); } finally { leaving = false; }
   };
 }
 
@@ -41,19 +39,28 @@ export function App() {
   const client = useQueryClient();
   const signOut = useSignOut();
   const toast = useToast();
+  const say = useRef(t);
+  say.current = t;
   const updateNeeded = useUpdateNeeded();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      // However it ended, the next person on this device starts clean. Someone who did not ask for it is told.
+      if (event === "SIGNED_OUT") { clearDrafts(); client.clear(); if (!leaving) toast(say.current("signed_out")); }
+      setSession(s);
+    });
     return () => data.subscription.unsubscribe();
-  }, []);
-  // Someone's time ran out while they were working: ask again who they are. Someone who was signed out by a
-  // new password or removed leaves at once; asking again would only be refused, over and over.
+  }, [client, toast]);
+  // Someone's time ran out while they were working: ask again who they are. Someone signed out by a new password,
+  // or removed, leaves after one more question; asking the usual way would be refused over and over.
+  const asking = useRef(false);
   useEffect(() => onRefusal((key) => {
-    if (key === "err.signin") void supabase.auth.getSession().then(({ data }) => { if (data.session) { toast(t("err.signin")); return signOut(); } });
-    else if (key !== "err.update") client.invalidateQueries({ queryKey: ["me"] });
-  }), [client, t]); // eslint-disable-line
+    if (key !== "err.signin") { if (key !== "err.update") client.invalidateQueries({ queryKey: ["me"] }); return; }
+    if (asking.current) return;
+    asking.current = true;
+    void signedOut().then((yes) => (yes ? supabase.auth.signOut({ scope: "local" }) : undefined)).finally(() => { asking.current = false; });
+  }), [client]);
 
   const config = useQuery({ queryKey: ["config"], queryFn: () => call<Config>("public_config"), staleTime: 300_000 });
   const uid = session?.user.id;
