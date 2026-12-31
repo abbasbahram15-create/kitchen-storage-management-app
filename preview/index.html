@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AxialKitchen preview</title>
+<meta name="claude:search" content="A clickable preview of AxialKitchen, a kitchen stock and meals app for companies. A bar on top switches between the first page, the manager, the chef, the storage keeper and the owner, and between PC and phone size, English and Arabic. All data is made up and nothing is saved.">
+<style>
+:root { color-scheme: light; --ink: #12242b; --turmeric: #f0ae1b; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: #d5dddf; color: #fff; font: 15px/1.4 system-ui, "Segoe UI", Tahoma, sans-serif; }
+header { background: var(--ink); padding: 8px 14px 10px; display: grid; gap: 8px; }
+nav { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+nav > span { flex: 1; }
+button { flex: none; min-height: 40px; padding: 0 13px; border: 1px solid #ffffff3d; border-radius: 8px; background: none; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+button:hover { background: #ffffff1f; }
+button[aria-pressed=true] { background: var(--turmeric); border-color: var(--turmeric); color: var(--ink); }
+button:focus-visible { outline: 3px solid #fff; outline-offset: -4px; }
+p { margin: 0; min-height: 21px; } p b { font-weight: 700; color: var(--turmeric); user-select: all; }
+p.said { color: var(--turmeric); font-weight: 600; }
+main { display: grid; place-items: stretch; }
+iframe { border: 0; width: 100%; height: 100%; background: #ecf0f1; }
+.phone main { place-items: center; padding: 14px; }
+.phone iframe { width: 390px; max-width: 100%; height: 100%; max-height: 800px; border: 9px solid var(--ink); border-radius: 30px; }
+@media (max-width: 760px) { .size { display: none; } header { padding: 6px 10px 8px; } p { font-size: 14px; } button { padding: 0 11px; min-height: 44px; } }
+</style>
+</head>
+<body>
+<header>
+  <nav aria-label="See the app as">
+    <button data-as="buyer">First page</button><button data-as="manager">Manager</button><button data-as="chef">Chef</button><button data-as="storage">Storage</button><button data-as="owner">Owner</button>
+    <span></span>
+    <button id="language" lang="ar">العربية</button><button id="update">Forced update</button>
+    <button class="size" data-size="pc">PC</button><button class="size" data-size="phone">Phone</button>
+  </nav>
+  <p role="status" id="hint"></p>
+</header>
+<main><iframe id="app" src="app.html" title="AxialKitchen" allow="clipboard-write"></iframe></main>
+<script>
+{
+  const hints = {
+    buyer: "What a customer sees before paying. Press “Enter your code” and use <b>TRYK-TCHN-2345-6789</b> to open a company.",
+    manager: "Sees everything: charts, costs, history. Adds users and fixes any entry.",
+    chef: "Adds food cooked and people fed. Never sees a price and can’t use more than is in stock.",
+    storage: "Adds deliveries, weights and costs. Can’t open the chef’s tabs.",
+    owner: "Your own panel. Only you can open it: make codes, open any company to help it, lock it, answer messages.",
+    "": "You are signed in to a company you opened yourself. Nothing here is saved.",
+  };
+  const notes = {
+    excel: "The Excel file is ready in the real app. This preview can’t save files.",
+    install: "In the real app this puts AxialKitchen on the PC like a normal program.",
+    android: "In the real app this downloads the Android app.",
+    update: "This is what everyone sees after you publish a new version. They can’t go on until they press the button.",
+  };
+  const app = document.getElementById("app"), hint = document.getElementById("hint"), tell = (m) => app.contentWindow.postMessage({ kitchen: m }, "*");
+  let who = "manager", timer;
+  const press = (attr, value) => document.querySelectorAll(`[data-${attr}]`).forEach((b) => b.setAttribute("aria-pressed", b.dataset[attr] === value));
+  const show = () => { clearTimeout(timer); hint.className = ""; hint.innerHTML = hints[who]; press("as", who); };
+  const note = (k) => { clearTimeout(timer); hint.className = "said"; hint.textContent = notes[k]; if (k !== "update") timer = setTimeout(show, 6000); };
+  const size = (s) => { document.body.classList.toggle("phone", s === "phone"); press("size", s); };
+  document.querySelector("nav").addEventListener("click", ({ target: { dataset, id } }) => {
+    if (dataset.as) { who = dataset.as; tell({ as: who }); show(); }
+    if (dataset.size) size(dataset.size);
+    if (id === "language") tell({ language: true });
+    if (id === "update") { tell({ update: true }); note("update"); }
+  });
+  addEventListener("message", ({ source, data }) => {
+    const m = source === app.contentWindow && data && data.kitchen;
+    if (!m) return;
+    if (m.ready) { tell({ as: who }); show(); }
+    if (m.who !== undefined && m.who !== who) { who = m.who; show(); }
+    if (m.lang) document.getElementById("language").textContent = m.lang === "en" ? "العربية" : "English";
+    if (m.note) note(m.note);
+  });
+  size("pc"); show();
+}
+</script>
+</body>
+</html>

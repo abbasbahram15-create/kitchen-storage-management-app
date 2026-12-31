@@ -9,6 +9,7 @@ The owner is not a programmer. Explain things in plain words.
 - `supabase/migrations/`: tables live in the private `app` schema. Apps reach them only through functions in `public`, and each one calls `app.guard` (company data) or `app.require_admin` (owner). `tests/access.test.ts` lists every function and who may call it, and fails when a new one is not listed.
 - `supabase/functions/account/`: the only code with the secret key. Opens companies, adds users, sets passwords.
 - `src/kitchen/`: customers' tabs. The owner sees the same screens in support mode. `src/owner/`: the owner's panel at `/admin`. `src/lib/words.ts`: every phrase, English and Arabic together.
+- `preview/`: the real screens on made-up data, for showing the app without the live system. `node preview/build.mjs` writes `dist-preview/`. `preview/server.ts` repeats the server's rules, so change it when they change. It is never published to customers.
 - `android/`: a small app that shows the site. Most changes need no new APK.
 
 ## Rules
