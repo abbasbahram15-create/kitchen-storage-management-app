@@ -52,7 +52,34 @@ The live database is the Supabase project `axialkitchen` (`cempsxntapwygvdgnuiq`
 5. `npm run release -- send <folder>` uploads the files, checks each one, and prints the last line. Running that makes the version live: the server refuses older copies at once, so every device asks to update within about a minute.
 6. Something wrong with a version? Publish again from the older code. Versions only go forward.
 
-Only when `site/` changed: send the owner `dist/site` as a zip to upload again, and make a new APK.
+Only when `site/` changed: send the owner `dist/site` as a zip to upload again, and make a new APK. The website's own `sw.js` is newer than `site/sw.js`: it says `offline`, not `offline.html`, because that host redirects `.html` addresses. That fix is live and works. Leave it alone, and never send a `sw.js` that undoes it.
+
+### Checklist for every release
+
+Axialume Studio's Android button is meant to read `public_config.apk_url` directly, so that address must always lead to the newest signed app.
+
+**Web only** (no new APK)
+
+- [ ] Finish with the folder alone: `select app.finish_release('<folder>');`. This keeps `apk_url` and `min_apk` as they are.
+- [ ] `public_config` shows the new `build` and `folder`, and the same `apk_url` and `min_apk` as before.
+- [ ] Never delete the older release folder that `apk_url` points to. It is still the download.
+
+**New APK**
+
+- [ ] Raise `versionCode` (and `versionName`) in `android/app/build.gradle`. Never use a number twice.
+- [ ] Put the original signing key in `android/`. The owner has it. Never make a new one.
+- [ ] `npm run release -- --apk`, run the `start_release` line it prints, then `npm run release -- send <folder>` within 30 minutes.
+- [ ] Before finishing, download the uploaded APK from `https://cempsxntapwygvdgnuiq.supabase.co/storage/v1/object/public/app/<release-folder>/AxialKitchen.apk` and check it:
+  - `sha256sum` is the same as for `dist/app/AxialKitchen.apk`. Write it down for the owner.
+  - `apksigner verify --print-certs` shows the certificate SHA-256 `6013556dd8794ff9b7a308a3b61b407787152c829fe59b8a83a375080f2c454c`.
+  - `aapt dump badging` shows the new `versionCode`.
+- [ ] `select app.finish_release('<release-folder>', <versionCode>, '<the full https address above>');`. This also sets `min_apk`, so every phone with an older app has to install the new one.
+- [ ] `public_config` returns the new `apk_url`, and `min_apk` is the new `versionCode`.
+- [ ] Press the Android button on https://axialumestudio.com and check that the file it downloads has the same SHA-256.
+
+**Always**
+
+- [ ] Use the existing Supabase project only. Never upload or commit secrets, `.env.live`, the keystore or `keystore.properties`: not to the store, the website or GitHub.
 
 ## First-time setup of the live system
 
