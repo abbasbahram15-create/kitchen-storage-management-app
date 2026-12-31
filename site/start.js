@@ -12,7 +12,7 @@
   };
   var said = "";
   function say(what) {
-    if (said || !start.isConnected) return; // the app is already on screen
+    if (said || !document.getElementById("start")) return; // the app is already on screen
     said = what; start.className = "said"; start.setAttribute("role", "alert");
     [0, 1].forEach(function (i) { var p = document.createElement("p"); p.textContent = words[what][i]; if (i) { p.lang = "ar"; p.dir = "rtl"; } start.appendChild(p); });
     var go = document.createElement("a"); go.textContent = words[what][2]; go.href = location.href;
@@ -21,7 +21,9 @@
   }
   // Inside another page someone could be tricked into pressing things they do not see.
   if (window.top !== window.self) return say("framed");
-  if (!("noModule" in HTMLScriptElement.prototype) || !window.AbortController) return say("old");
+  // On a plain http address anyone on the same Wi-Fi could change this page and read passwords.
+  if (window.isSecureContext === false) return location.replace(location.href.replace(/^http:/, "https:"));
+  if (!("noModule" in HTMLScriptElement.prototype) || !window.AbortController || !window.HTMLDialogElement || !window.CSS || !CSS.supports("selector(:is(a))")) return say("old");
   window.addEventListener("error", function (e) { if (!e.target || e.target === window) say("old"); }); // it could not read the app
   window.addEventListener("online", function () { if (said === "offline") location.reload(); });
 

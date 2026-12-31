@@ -6,6 +6,7 @@ import { App } from "./App";
 import { I18nProvider } from "./lib/i18n";
 import { queryDefaults } from "./lib/workspace";
 import { ToastProvider } from "./ui/kit";
+import { Safe } from "./ui/safe";
 import "./lib/install";
 import "./styles.css";
 
@@ -16,7 +17,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <I18nProvider>
       <QueryClientProvider client={client}>
-        <ToastProvider><HashRouter><App /></HashRouter></ToastProvider>
+        <Safe><ToastProvider><HashRouter><App /></HashRouter></ToastProvider></Safe>
       </QueryClientProvider>
     </I18nProvider>
   </StrictMode>,

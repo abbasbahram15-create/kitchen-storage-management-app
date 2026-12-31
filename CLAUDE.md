@@ -24,6 +24,7 @@ The owner is not a programmer. Explain things in plain words.
 - Every number is typed in a `NumberField` (`kind` says what it is) and read with `parseAmount`, `parseCash` or `parseWhole`. They never guess: "25,00" or "150,0000" is refused with an example, because a guess saves a hundredth of a price. Give `was` when an entry is edited, so what is already in the books is always accepted.
 - Nothing below zero: the tables refuse it, the functions explain it, `NumberField` does not take the sign.
 - Errors are phrases: raise `app.fail('key')` and add `"err.key"` to `words.ts` in both languages.
+- Phones and PCs a few years old have to work: nothing newer than Chrome 88 and Safari 15.4 without a fallback (the walk `breaks` takes the newer things away). `site/start.js` tells older ones to update.
 - Layout uses logical properties only (`inline`, `block`, `start`, `end`), so Arabic mirrors by itself.
 - Anything that changes stock calls `app.take_turn` first and `app.settle` for each item it touched. A function that adds something takes `p_send` (see `app.sent_before`), and one that edits an entry takes `p_rev`, so retries and old forms do no harm.
 - Chefs must never receive prices from the server. Hiding them on screen is not enough.

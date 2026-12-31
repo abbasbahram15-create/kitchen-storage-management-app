@@ -5,14 +5,13 @@
 //   npm run release -- send <folder>  upload to the folder that line gave, and check. Prints the last line to run
 //   npm run release -- local          publish what is in dist/ to the database on this computer, for the walk-throughs
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
-import { extname } from "node:path";
+import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { extname, resolve } from "node:path";
 
 const out = process.env.OUT ?? "dist", apk = "AxialKitchen.apk";
 const fail = (why) => { console.error(`\nNot published: ${why}`); process.exit(1); };
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: "inherit", ...opts });
 const made = () => JSON.parse(readFileSync(`${out}/build.json`, "utf8"));
-const version = () => Number(readFileSync("android/app/build.gradle", "utf8").match(/versionCode (\d+)/)[1]);
 const TYPES = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".apk": "application/vnd.android.package-archive" };
 
 /** Uploads every file, then reads each one back the way a browser on the owner's website does. */
@@ -30,7 +29,7 @@ async function send(folder) {
     if (got.headers.get("access-control-allow-origin") !== "*") fail(`${f} may not be used from the owner's website`);
   }
   console.log(`${files.length} files are there and right.`);
-  return files.includes(apk) ? `, ${version()}, '${database}/storage/v1/object/public/app/${folder}/${apk}'` : "";
+  return files.includes(apk) ? `, ${made().apk}, '${database}/storage/v1/object/public/app/${folder}/${apk}'` : "";
 }
 
 const [what, folder] = process.argv.slice(2);
@@ -59,9 +58,16 @@ if (what === "local") {
   if (/%(RULES|DATABASE|KEY)%/.test(code)) fail("the starter was not filled in");
 
   if (what === "--apk") {
+    const live = await fetch(`${env.VITE_SUPABASE_URL}/rest/v1/rpc/public_config`, { method: "POST", headers: { apikey: env.VITE_SUPABASE_KEY, "content-type": "application/json" }, body: "{}" });
+    if (!live.ok) fail(`the live database does not say which Android app is current (${live.status})`);
     if (!existsSync("android/keystore.properties")) fail("the signing key is missing. Put axialkitchen.keystore and keystore.properties in android/. A different key makes an app that phones refuse to install over the old one");
-    run("gradle", ["--no-daemon", "-q", ":app:assembleRelease", ":app:lintRelease"], { cwd: "android" }); // takes dist/site in
-    copyFileSync("android/app/build/outputs/apk/release/app-release.apk", `${out}/app/${apk}`);
+    run("gradle", ["--no-daemon", "-q", ":app:assembleRelease", ":app:lintRelease", `-Pstarter=${resolve(out, "site")}`], { cwd: "android" });
+    const from = "android/app/build/outputs/apk/release", { min_apk: now } = await live.json();
+    // The number inside the app that was built. Telling phones to install a higher one would stop them all.
+    const version = JSON.parse(readFileSync(`${from}/output-metadata.json`, "utf8")).elements[0].versionCode;
+    if (version <= now) fail(`phones already have Android app number ${now}. Raise versionCode in android/app/build.gradle above it, then run this again`);
+    copyFileSync(`${from}/app-release.apk`, `${out}/app/${apk}`);
+    writeFileSync(`${out}/build.json`, JSON.stringify({ ...made(), apk: version }));
   }
   console.log(`\nBuild ${made().build} is ready in ${out}/.\n1. Run in the live database, it answers with a folder:\n   select app.start_release(${made().build});\n2. npm run release -- send <folder>`);
 }

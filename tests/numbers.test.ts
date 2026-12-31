@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.stubGlobal("navigator", { userAgent: "" });
-const { parseAmount, parseCash, parseNumber, parseWhole, tidy } = await import("../src/lib/tools");
+const { newSend, parseAmount, parseCash, parseNumber, parseWhole, siteOf, tidy } = await import("../src/lib/tools");
 
 describe("numbers people type", () => {
   it.each([
@@ -35,4 +35,22 @@ describe("dinars people type", () => {
   it("reads back exactly what the form writes", () => {
     for (const n of [0, 5, 216.67, 999.99, 1250, 1234.5, 1500000, 99999999999]) for (const d of [0, 2] as const) expect(parseCash(tidy(n, d), d), `${n}`).toBe(Number(n.toFixed(d)));
   });
+});
+
+it("does not take three noughts after a dot for nothing: 1250.000 may be 1.250.000", () => {
+  for (const t of ["1250.000", "12500.000", "١٢٥٠٫٠٠٠"]) { expect(parseCash(t)).toBeNull(); expect(parseCash(t, 2)).toBeNull(); }
+  expect(parseCash("1250.00")).toBe(1250); expect(parseCash("1.250.000")).toBe(1250000);
+});
+
+describe("the address people open the app at", () => {
+  it.each([
+    ["", ""], ["kitchen.example.com", "https://kitchen.example.com/"], [" http://Kitchen.example.com/#/admin ", "https://kitchen.example.com/"], ["https://example.com/app", "https://example.com/app/"],
+    ["https://example.com/app/", "https://example.com/app/"], ["example.com/app/index.html?x=1", "https://example.com/app/index.html"],
+  ])("%j is kept as %j", (text, site) => expect(siteOf(text)).toBe(site));
+  it("leaves nonsense for the server to refuse", () => expect(siteOf("a b")).toBe("https://a b"));
+});
+
+it("marks every save with its own number, in the form the database wants", () => {
+  const many = Array.from({ length: 200 }, newSend);
+  expect(new Set(many).size).toBe(200); for (const s of many) expect(s).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 });

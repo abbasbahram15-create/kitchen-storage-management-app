@@ -1,5 +1,6 @@
 /* The preview's stand-in for the server: the same rules as supabase/migrations, on sample data kept in this page
  * only. vite.config.ts puts this in place of @supabase/supabase-js, so every screen is the real one. */
+import "./storage"; // before anything here keeps something
 import { addDays, isoDay } from "../src/lib/tools";
 
 type Row = Record<string, any>; // eslint-disable-line

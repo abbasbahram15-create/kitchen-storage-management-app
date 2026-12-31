@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, Route, Routes } from "react-router";
 import type { Session } from "@supabase/supabase-js";
@@ -8,14 +8,13 @@ import { apkVersion, clearDrafts, someoneElse } from "./lib/tools";
 import { useConfig, useUpdateNeeded } from "./lib/config";
 import { FULL } from "./lib/workspace";
 import { Kitchen } from "./kitchen/Kitchen";
+import { Owner } from "./owner/Owner";
 import { Landing } from "./pages/Landing";
 import { NoAccess, Paused } from "./pages/Paused";
 import { SignIn } from "./pages/SignIn";
 import { Start } from "./pages/Start";
 import { Button, LoadProblem, Loading, useToasts } from "./ui/kit";
 import { Logo, Pan } from "./ui/icons";
-
-const Owner = lazy(() => import("./owner/Owner").then((m) => ({ default: m.Owner })));
 
 function Blocked({ title, text, action, href, run }: { title: string; text: string; action: string; href?: string; run?: () => void }) {
   return (
@@ -41,7 +40,8 @@ export function App() {
     // changed who is signed in while this one slept. Someone who did not ask to leave is told.
     const now = (s: Session | null) => {
       const left = setHere(s?.user.id ?? null), other = !!s && someoneElse(s.user.id);
-      if (!s || left || other) { clearDrafts(); client.removeQueries({ predicate: (q) => q.queryKey[0] !== "config" }); client.getMutationCache().clear(); wipe(); }
+      if (!s || left || other) { clearDrafts(); client.removeQueries({ predicate: (q) => q.queryKey[0] !== "config" }); client.getMutationCache().clear(); }
+      if (left || other) wipe(); // told twice of the same sign-out, the note about it stays
       if (!s && !askedToLeave() && (left || (opening && !passInBrowser()))) show(say.current("signed_out"));
       setSession(s);
     };
@@ -94,7 +94,7 @@ export function App() {
     );
   const who = me.data;
   if (who.kind === "admin")
-    return <Suspense fallback={<Loading />}><Routes><Route path="/admin/*" element={<Owner me={who} />} /><Route path="*" element={<Navigate to="/admin" replace />} /></Routes></Suspense>;
+    return <Routes><Route path="/admin/*" element={<Owner me={who} />} /><Route path="*" element={<Navigate to="/admin" replace />} /></Routes>;
   if (who.kind === "none") return <NoAccess />;
   if (who.company.status !== "active") return <Paused me={who} />;
   const manager = who.member.role === "manager";

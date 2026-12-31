@@ -16,8 +16,8 @@ android {
         versionName '1.0'
     }
     buildFeatures { buildConfig true }
-    // The starter, already told which database is ours. npm run release -- --apk makes it first.
-    sourceSets { main { assets.srcDirs = ['../../dist/site'] } }
+    // The starter, already told which database is ours. npm run release -- --apk makes it and says where it is.
+    sourceSets { main { assets.srcDirs = [findProperty('starter') ?: '../../dist/site'] } }
     signingConfigs {
         release {
             if (signing.storeFile) {

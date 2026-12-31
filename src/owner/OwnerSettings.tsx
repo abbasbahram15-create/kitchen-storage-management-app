@@ -2,12 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppError, authenticator, call, supabase, type Config } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { digits, parseCash, tidy } from "../lib/tools";
+import { digits, parseCash, siteOf, tidy } from "../lib/tools";
 import { ChangePassword, LanguageChoice } from "../kitchen/Settings";
 import { Button, Dialog, Field, NumberField, Problem, Show, TextField, useJob, useToast } from "../ui/kit";
-
-/** People paste what their browser shows: with the page they were on, or without https. */
-const siteOf = (text: string) => { const s = text.trim().replace(/#.*$/, "").replace(/^https?:\/\//i, ""); return s && `https://${s}`; };
 
 export function OwnerSettings({ config }: { config: Config }) {
   const { t } = useI18n();

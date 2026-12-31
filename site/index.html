@@ -14,11 +14,15 @@
       #start{min-height:100vh;box-sizing:border-box;display:grid;place-content:center;justify-items:center;gap:1rem;padding:1.5rem;text-align:center;font:1.0625rem/1.6 "Segoe UI",Tahoma,sans-serif;background:#ecf0f1;color:#12242b}
       body{margin:0}#start p{margin:0;max-width:26rem}#start img{width:64px;height:64px}
       #start a{padding:.75rem 1.5rem;border-radius:8px;background:#f0ae1b;color:#12242b;font-weight:600;text-decoration:none}
+      .late{visibility:hidden;animation:late 0s 25s forwards}@keyframes late{to{visibility:visible}}#start.said .late{display:none}
+      .late p+p{margin:0 auto 1.5rem}.late p{margin:0 auto}
       #start:not(.said) img{animation:wait 1.2s ease-in-out infinite alternate}@keyframes wait{to{opacity:.35}}
     </style>
   </head>
   <body>
-    <div id="root"><main id="start"><img src="icon.svg" alt="AxialKitchen" /></main></div>
+    <div id="root"><main id="start"><img src="icon.svg" alt="AxialKitchen" />
+      <div class="late"><p>AxialKitchen is taking long to open. Check your internet, then try again.</p><p lang="ar" dir="rtl">يستغرق فتح أكسيال كيتشن وقتاً طويلاً. تحقق من الإنترنت ثم حاول مجدداً.</p><a href="">Try again / حاول مجدداً</a></div>
+    </main></div>
     <script src="start.js"></script>
   </body>
 </html>

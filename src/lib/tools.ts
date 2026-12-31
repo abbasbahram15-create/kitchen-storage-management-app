@@ -34,7 +34,7 @@ export function parseCash(text: string, decimals: 0 | 2 = 0): number | null {
   const s = latin(text);
   if (/^(\d+|[1-9]\d{0,2}([.,٬ ])\d{3}(\2\d{3})*)$/.test(s)) return Number(s.replace(/\D/g, ""));
   const cents = /^(\d*|[1-9]\d{0,2}([,٬ ])\d{3}(\2\d{3})*)\.(\d*)$/.exec(s);
-  const noughts = cents && /^0*$/.test(cents[4]) && cents[1].length > 3; // 1250.00, as copied from an invoice
+  const noughts = cents && /^0{0,2}$/.test(cents[4]) && cents[1].length > 3; // 1250.00, as copied from an invoice. 1250.000 may be 1.250.000
   return cents && s !== "." && (noughts || (decimals === 2 && cents[4].length <= 2)) ? Number(s.replace(/[^\d.]/g, "")) : null;
 }
 /** People, days, codes: a dot or a comma can only stand for thousands. */
@@ -57,8 +57,9 @@ export function addDays(iso: string, n: number) {
 }
 export const daysUntil = (stamp: string) => Math.max(0, Math.ceil((Date.parse(stamp) - Date.now()) / 864e5));
 
-/** One number for one save. Sent again with the same save after a lost reply, so the server does it once. */
-export const newSend = () => crypto.randomUUID();
+/** One number for one save. Sent again with the same save after a lost reply, so the server does it once.
+ *  Not crypto.randomUUID: phones that are a few years old do not have it. */
+export const newSend = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
 
 /** A form that survives closing it by accident and the forced update. Cleared on save and on sign out.
  *  The date and meal of an earlier day are not brought back, or today's food would land on the wrong day. */
@@ -107,11 +108,22 @@ export function useOnline() {
   return online;
 }
 
+/** People paste what their browser shows: with the page they were on, or without https. A folder needs its last slash:
+ *  some hosts open it without, and then the starter cannot find its files. */
+export const siteOf = (text: string) => {
+  const s = text.trim().replace(/^https?:\/\//i, "");
+  if (!s) return "";
+  try { const u = new URL(`https://${s}`); return u.origin + u.pathname.replace(/\/([^/.]+)$/, "/$1/"); } catch { return `https://${s}`; }
+};
+
 // The Android app ------------------------------------------------------------------
 declare global { interface Window { AxialAndroid?: { postMessage(m: string): void } } }
 const apk = /AxialKitchenApp\/(\d+)/.exec(navigator.userAgent);
 /** Version of the Android app this page runs in, or null in a browser. */
 export const apkVersion = apk ? Number(apk[1]) : null;
+
+/** Inside an Android app on a phone too old to be handed a file. */
+export const cannotSave = apkVersion !== null && !window.AxialAndroid;
 
 /** Saves a file and says whether it is done. The Android app asks where to put it, then says so itself. */
 export async function saveFile(name: string, blob: Blob): Promise<boolean> {

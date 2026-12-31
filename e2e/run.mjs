@@ -14,7 +14,7 @@ await mkdir(shots, { recursive: true });
 const site = `${process.env.OUT ?? new URL("../dist", import.meta.url).pathname}/site`, APK = "https://appassets.androidplatform.net/";
 const app = await serve(site);
 // The pretend Android app has a real https address and this database a local one, which Chrome would keep apart.
-const browser = await chromium.launch({ args: ["--disable-features=LocalNetworkAccessChecks"] });
+const browser = await chromium.launch({ args: ["--disable-features=LocalNetworkAccessChecks", "--host-resolver-rules=MAP kitchen.example 127.0.0.1"] });
 const problems = [];
 
 async function person(name, { lang = "en", phone = false, apk = 0 } = {}) {
@@ -187,7 +187,7 @@ const parts = {
     const two = await one.context().newPage(); two.setDefaultTimeout(8000);
     await signIn(one, co.slug, "boss"); await one.getByRole("heading", { name: "Overview" }).waitFor(); await open(two, "/available"); await two.getByRole("heading", { name: "Available" }).waitFor();
     // Signing out in one window closes both, says nothing in the one where it was pressed, and the first page keeps its price.
-    await click(one, "Sign out"); await start(one).waitFor(); await start(two).waitFor({ timeout: 2500 }); await one.getByText("$77").waitFor({ timeout: 500 }); await one.getByRole("link", { name: /WhatsApp/ }).waitFor({ timeout: 500 }); await quiet(one);
+    await click(one, "Sign out"); await start(one).waitFor(); await start(two).waitFor({ timeout: 2500 }); await one.getByText("$77").waitFor({ timeout: 500 }); await one.getByRole("link", { name: /WhatsApp/ }).waitFor({ timeout: 500 }); await quiet(one); assert.ok(await two.getByText(OUT).isVisible(), "the other window says why it closed");
     // The other window is busy while the next person signs in here: they stay in, and it follows.
     await signIn(one, co.slug, "boss"); await one.getByRole("heading", { name: "Overview" }).waitFor(); await two.getByRole("heading", { name: "Available" }).or(two.getByRole("heading", { name: "Overview" })).first().waitFor();
     const busy = two.evaluate(() => { const end = Date.now() + 3000; while (Date.now() < end); }); await click(one, "Sign out"); await signIn(one, other.slug, "chef"); await one.getByRole("heading", { name: "Used", level: 1 }).waitFor(); await busy; await quiet(one, 2000);
@@ -235,6 +235,34 @@ const parts = {
     assert.equal(await tab2.evaluate(() => new Promise((ok) => { const s = document.createElement("script"); s.src = "http://127.0.0.1:54321/storage/v1/object/public/other/x.js"; addEventListener("securitypolicyviolation", (e) => ok(e.violatedDirective)); document.head.append(s); setTimeout(() => ok("allowed"), 3000); })), "script-src-elem");
     // Reloading or bookmarking any page of the app works although the website knows none of them.
     await open(tab2, "/start"); await tab2.reload(); await tab2.getByLabel("Code", { exact: true }).waitFor();
+    // Never on an address that others on the same Wi-Fi can change on the way.
+    const plain = await (await browser.newContext()).newPage(), asked = []; plain.on("request", (r) => asked.push(r.url())); await plain.goto(app.url.replace("127.0.0.1", "kitchen.example")).catch(() => {});
+    await plain.waitForTimeout(1500); assert.ok(asked.includes(app.url.replace("http://127.0.0.1", "https://kitchen.example")), "goes to https"); assert.ok(!asked.some((u) => /public_config|main\.js/.test(u)), "nothing is opened before that");
+    // Even the starter's own file can get lost, or one part of the app can stop halfway: after a while there are words and a way out.
+    const slow = await Promise.all([["**/start.js", (r) => r.abort()], ["**/main.js", () => {}]].map(async ([what, how]) => {
+      const p = await page((x) => x.route(what, how)); await p.waitForTimeout(3000); assert.ok(!(await p.getByText("taking long to open").isVisible()));
+      await p.getByText("taking long to open").waitFor({ timeout: 30000 }); await p.unroute(what); if (/start/.test(what)) await p.getByRole("link", { name: "Try again" }).click(); await first(p); return p; // what was only slow opens by itself
+    }));
+    for (const p of slow) await p.context().close();
+  },
+
+  async "a phone that is a few years old, and a screen that breaks"() {
+    const admin = await makeAdmin(), co = await makeCompany(admin.c); await co.receive("Rice", 10, 5);
+    const old = async (name, more) => { const p = await person(name, { phone: true, ...more }); await p.addInitScript(() => { delete Crypto.prototype.randomUUID; delete Array.prototype.at; delete Object.hasOwn; delete window.structuredClone; delete Array.prototype.findLast; delete HTMLElement.prototype.showPopover; delete HTMLElement.prototype.popover; const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (k !== "popover") set.call(this, k, v); }; }); await p.reload(); return p; };
+    const keeper = await old("old phone, storage", { apk: 1 }); await signIn(keeper, co.slug, "storage"); await click(keeper, "Add delivery");
+    await keeper.getByRole("combobox", { name: "Item" }).fill("Rice"); await keeper.getByRole("option", { name: "Rice" }).first().click(); await fill(keeper, "Amount", "5"); await fill(keeper, "Total cost", "7500"); await click(keeper, "Save"); await toast(keeper, "Saved"); await keeper.screenshot({ path: `${shots}old-phone.png` });
+    const chef = await old("old phone, chef"); await signIn(chef, co.slug, "chef"); await tab(chef, "Used"); await click(chef, "Add food cooked"); await chef.locator("dialog").waitFor(); await click(chef, "Close");
+    await tab(chef, "Customers"); await click(chef, "Add who ate"); await chef.locator("dialog").waitFor(); await click(chef, "Close");
+    // No Excel file is promised where the phone cannot take one.
+    const boss = await old("old phone, manager", { apk: 1 }); await signIn(boss, co.slug, "boss"); await click(boss, "Export to Excel"); await boss.getByText("needs an update before it can save files").waitFor(); assert.ok(!(await boss.locator(".toast").isVisible()));
+    const owner = await old("old PC, owner"); await open(owner, "/admin"); await fill(owner, "Email", admin.email); await fill(owner, "Password", PASS); await click(owner, "Sign in"); await click(owner, "Manage"); await owner.locator("dialog").waitFor();
+    // A broken screen says so, and starts again from the first page.
+    const p = await person("broken screen"); await signIn(p, co.slug, "boss"); await p.getByRole("heading", { name: "Overview" }).waitFor();
+    await p.route("**/rpc/list_receipts", (r) => r.fulfill({ json: [{ nothing: "useful" }] })); const before = problems.length; await tab(p, "Received"); await p.getByRole("alert").filter({ hasText: "This screen could not open" }).waitFor(); await shot(p, "broken-screen");
+    await p.unroute("**/rpc/list_receipts"); await click(p, "Try again"); await p.getByRole("heading", { name: "Overview" }).waitFor();
+    // The Excel part getting lost once does not stop the next try.
+    await p.route("**/excel-*.js", (r) => r.abort()); await click(p, "Export to Excel"); await p.getByRole("alert").waitFor(); await p.unroute("**/excel-*.js"); await Promise.all([p.waitForEvent("download"), click(p, "Export to Excel")]);
+    for (const x of problems.splice(before)) if (!/broken screen|Failed to fetch dynamically/.test(x)) problems.push(x); // what this walk broke itself
   },
 
   async "authenticator, Android app and a custom role"() {
@@ -482,6 +510,26 @@ const parts = {
     // People, and a contractor's name put right with Enter.
     await tab(boss, "Customers"); await click(boss, "Add who ate"); await type("Customers", "1,000", "Backspace"); await refused("Customers", "headcounts", /not clear.*250/); await type("Customers", "1,000"); await click(boss, "Add a contractor"); await fill(boss, "Contractor name", "al noor"); await box("Contractor name").press("Enter"); await fill(boss, "Workers", "4"); await click(boss, "Save"); await toast(boss, "Saved");
     await boss.locator(".rows button").first().click(); assert.equal(await box("Customers").inputValue(), "1000"); await fill(boss, "Contractor name", "Al Noor"); await box("Contractor name").press("Enter"); assert.equal(await box("Contractor name").inputValue(), "Al Noor"); await click(boss, "Save"); await toast(boss, "Saved"); assert.equal(sql(`select name from app.contractors where company_id = '${co.id}'`), "Al Noor");
+    // Looking at another window in the middle of a number changes nothing in the box. (The browser says "left" although the box is still in use.)
+    await tab(boss, "Received"); await click(boss, "Add delivery"); await box("Item").fill("Tea"); await box("Item").press("Enter"); const away = (label) => box(label).evaluate((e) => { e.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    await type("Amount", "10.0"); await away("Amount"); await box("Amount").pressSequentially("5"); assert.equal(await box("Amount").inputValue(), "10.05"); await type("Total cost", "25"); await away("Total cost"); await box("Total cost").pressSequentially("000"); assert.equal(await box("Total cost").inputValue(), "25000");
+    // An amount typed before the unit is chosen is asked about all the same, and three noughts after a dot may be thousands.
+    await type("Amount", "1.250", "Tab"); await form.getByRole("radio", { name: "Pieces" }).check(); await form.locator(".field-error", { hasText: "Is that 1250 or 1.25?" }).waitFor(); await type("Amount", "12"); await type("Total cost", "1250.000"); await refused("Total cost", "receipts", /not clear/);
+    // Copied from an Arabic message with marks nobody sees, or with a word: read, or shown and asked about, never dropped without a word.
+    await boss.context().grantPermissions(["clipboard-read", "clipboard-write"]); const paste = async (text) => { await box("Total cost").fill(""); await boss.evaluate((x) => navigator.clipboard.writeText(x), text); await box("Total cost").press("Control+V"); };
+    await paste("\u202a25,000\u202c"); await box("Total cost").press("Tab"); assert.equal(await box("Total cost").inputValue(), "25000"); await paste("IQD 30,000"); assert.equal(await box("Total cost").inputValue(), "IQD 30,000"); await refused("Total cost", "receipts", /not clear/);
+    await box("Total cost").press("Home"); for (let i = 0; i < 4; i++) await box("Total cost").press("Delete"); await box("Total cost").press("x"); await click(boss, "Save"); await toast(boss, "Tea, 12"); assert.equal(sql(`select total_cost from app.receipts where company_id = '${co.id}' and qty = 12`), "30000.000");
+    // Save does not move away from under the mouse while it is pressed.
+    await tab(boss, "Used"); await click(boss, "Add food cooked"); await form.getByRole("combobox", { name: "Item" }).fill("Tea"); await form.getByRole("combobox", { name: "Item" }).press("Enter"); await type("Amount", "2,5"); const save = form.getByRole("button", { name: "Save", exact: true }), at = await save.boundingBox();
+    await boss.mouse.move(at.x + at.width / 2, at.y + at.height - 2); await boss.mouse.down(); await boss.waitForTimeout(150); assert.deepEqual(await save.boundingBox(), at); await boss.mouse.up();
+  },
+
+  async "the internet comes back after a long cut"() {
+    const admin = await makeAdmin(), co = await makeCompany(admin.c), p = await person("long cut"); await signIn(p, co.slug, "boss"); await p.getByRole("heading", { name: "Overview" }).waitFor(); await tab(p, "Received");
+    await click(p, "Add delivery"); await p.getByRole("combobox", { name: "Item" }).fill("Rice"); await p.keyboard.press("Enter"); await fill(p, "Amount", "3"); await fill(p, "Total cost", "3000");
+    let off = true; await p.route("http://127.0.0.1:54321/{auth,rest}/**", (r) => (off && !r.request().url().includes("public_config") ? r.abort() : r.continue()));
+    await p.evaluate(() => { const s = JSON.parse(localStorage.getItem("axialkitchen-session")); s.expires_at = 1; localStorage.setItem("axialkitchen-session", JSON.stringify(s)); });
+    await click(p, "Save"); await p.locator("dialog").getByText("Can't reach the server").waitFor({ timeout: 45000 }); off = false; await click(p, "Save"); await toast(p, "Rice, 3 kg"); assert.equal(sql(`select count(*) from app.receipts where company_id = '${co.id}'`), "1");
   },
 
   /** The internet is slow, the next person is already signed in, and only then do the last one's answers arrive. */

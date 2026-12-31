@@ -61,7 +61,11 @@ export async function leave() {
 async function pass(who: string | null, mine = line.signal): Promise<string | undefined> {
   const { data, error } = await supabase.auth.getSession();
   if (who && (who !== here || (data.session && data.session.user.id !== who))) throw new AppError("err.signin");
-  if (error?.name === "AuthRetryableFetchError") throw noAnswer(mine);
+  if (error?.name === "AuthRetryableFetchError") {
+    // The library then gives this same answer for a minute without asking, also when the internet is back.
+    Object.assign(supabase.auth, { lastRefreshFailure: null });
+    throw noAnswer(mine);
+  }
   return data.session?.access_token;
 }
 

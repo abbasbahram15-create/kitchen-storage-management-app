@@ -46,7 +46,7 @@ export function History() {
     );
   });
   const more = useJob(async () => {
-    const last = older.at(-1) ?? first.data?.at(-1);
+    const [last] = (older.length ? older : first.data ?? []).slice(-1);
     const next = await send<HistoryRow[]>("list_history", { p_before: last?.id });
     setOlder((o) => [...o, ...next]);
     if (next.length < 50) setEnd(true);

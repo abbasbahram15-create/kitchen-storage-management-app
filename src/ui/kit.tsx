@@ -48,6 +48,10 @@ export function TextField({ label, help, error, onChange, ...rest }: TextProps) 
 }
 /** What a number box is for: how it is read, how many decimals it keeps, and an example for someone who typed it unclearly. */
 const NUMBERS = { kg: [3, "12.5"], piece: [3, "120"], whole: [0, "250"], dinars: [0, "1500000"], price: [2, "216.5"], dollars: [2, "99.5"] } as const;
+/** Not part of any number. */
+const ODD = /[^\d٠-٩۰-۹.,،٫٬\s]/;
+/** Marks nobody sees that come along when an amount is copied from an Arabic message. */
+const HIDDEN = /[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g;
 /** Numbers as text, so phones show the number pad and Arabic digits work. Nothing is guessed: what is not clear is asked about,
  *  and a Dialog does not save it. The box ends up with plain digits, because typing around commas turns 150,000 into something
  *  else by one key. How the app reads it stands under it when marks were typed or the sum is large, so a missing nought shows. */
@@ -69,16 +73,27 @@ export function NumberField({ kind, was, suffix, ...rest }: TextProps & { kind: 
     const a = parseCash(value)!, b = tidy(a / 1000);
     says = t(parseAmount(b, kind === "piece") === null ? "number_unclear" : "comma_unclear", { a: tidy(a), b, n: tidy(a) });
   } else if (unread && !typing) says = t("number_unclear", { n: example });
-  const marks = n !== null && digits(value.trim()) !== tidy(n, decimals) && (kind !== "kg" || /[^\d.]/.test(digits(value)));
+  const plain = digits(value.trim()), marks = n !== null && plain !== tidy(n, decimals) && (kind !== "kg" || /[^\d.]/.test(plain));
   const large = n !== null && n >= 1000 && (kind === "dinars" || kind === "price");
   const reads = n !== null && kind !== "dollars" && (marks || large) ? (amount ? qty(n, kind) : kind === "whole" ? number(n) : money(n, kind === "price")) : null;
   return (
     <Field label={label} help={reads ? <>{reads}{help && <><br />{help}</>}</> : help} error={says ?? error}>
       {(id, told) => (
         <div className="with-suffix">
-          <input id={id} {...told} ref={box} inputMode={decimals ? "decimal" : "numeric"} autoComplete="off" dir="ltr" {...input} value={value} data-unread={unread || undefined}
-            onChange={(e) => { if (!/^[\d٠-٩۰-۹.,،٫٬\s]*$/.test(e.target.value)) return; setTyping(true); onChange(e.target.value); }}
-            onBlur={() => { setTyping(false); if (n !== null && tidy(n, decimals) !== value) onChange(tidy(n, decimals)); }} />
+          <input id={id} {...told} ref={box} inputMode={decimals ? "decimal" : "numeric"} autoComplete="off" dir="ltr" {...input} value={value} data-number data-unread={unread || undefined}
+            onChange={(e) => {
+              const v = e.target.value.replace(HIDDEN, ""), pasted = /Paste|Drop/.test((e.nativeEvent as InputEvent).inputType ?? "");
+              // A wrong key does nothing. Pasted words are shown and asked about, or the number before them would be saved.
+              if (ODD.test(v) && !pasted && !ODD.test(value)) return;
+              setTyping(!ODD.test(v)); onChange(v);
+            }}
+            onBlur={(e) => {
+              if (document.activeElement === e.currentTarget) return; // only the window was left, perhaps in the middle of 1.5
+              setTyping(false);
+              // Plain digits stay as typed: 1.250 kg turned into pieces has to be asked about, and 1.25 would not be.
+              const to = n === null ? value : Number(plain) === n ? plain : tidy(n, decimals);
+              if (to !== value) onChange(to);
+            }} />
           {suffix && <span>{suffix}</span>}
         </div>
       )}
@@ -195,7 +210,7 @@ export const fold = (s: string) => s.normalize("NFKC").toLowerCase()
 /** The Android app's Back button asks this first: closes the dialog on top and says whether there was one. */
 declare global { interface Window { axialBack?: () => boolean } }
 window.axialBack = () => {
-  const top = [...document.querySelectorAll("dialog[open]")].at(-1);
+  const top = [...document.querySelectorAll("dialog[open]")].pop();
   top?.dispatchEvent(new Event("cancel", { cancelable: true }));
   return !!top;
 };
@@ -222,7 +237,8 @@ export function Dialog({ title, onClose, children, actions, onSubmit, wide, erro
     // Once the fields have said what is wrong with them, go to the first one.
     setTimeout(() => ref.current?.querySelector<HTMLElement>('.field [aria-invalid="true"]')?.focus());
   };
-  const body = <><div className="dialog-body">{children}</div>{(actions || error) && <footer>{(unread || error) && <Problem text={unread ? t("err.unread") : error!} />}{actions}</footer>}</>;
+  // Pressing Save keeps a number box in use until the press is done. Leaving it earlier can take a line away, and Save would move from under the mouse.
+  const body = <><div className="dialog-body">{children}</div>{(actions || error) && <footer onMouseDown={(e) => { if (document.activeElement?.matches("[data-number]")) e.preventDefault(); }}>{(unread || error) && <Problem text={unread ? t("err.unread") : error!} />}{actions}</footer>}</>;
   return (
     // A phone's Back button can close it without asking first.
     <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} tabIndex={-1} onCancel={(e) => { e.preventDefault(); onClose(); }} onClose={() => { if (!ref.current?.open) onClose(); }}>
@@ -309,7 +325,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     return { show, wipe: () => { person.current++; setText(""); }, person };
   }, []);
   const el = useRef<HTMLDivElement>(null);
-  // Popovers sit above dialogs, which a fixed element cannot.
+  // Popovers sit above dialogs, which a fixed element cannot. Phones that do not have them yet show the fixed element.
   useEffect(() => { const p = el.current; if (!p?.showPopover) return; if (text) { p.hidePopover(); p.showPopover(); } else p.hidePopover(); }, [text]);
   return <ToastContext.Provider value={all}>{children}<div ref={el} popover="manual" className="toast" role="status">{text}</div></ToastContext.Provider>;
 }

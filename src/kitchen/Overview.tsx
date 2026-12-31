@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
 import { Link } from "react-router";
-import { MEALS, type Item, type Report } from "../lib/api";
+import { AppError, MEALS, type Item, type Report } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { saveFile } from "../lib/tools";
+import { cannotSave, saveFile } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
 import { Bars, Columns, Figure } from "../ui/charts";
 import { Button, Empty, Problem, RangePicker, Show, useJob, useRange, useStillHere, useToast } from "../ui/kit";
@@ -31,6 +31,7 @@ export function Overview() {
   const query = useList<Report>("report", { p_from: range.from, p_to: range.to });
   const items = useList<Item[]>("list_items", {}, perms.available > 0).data ?? [];
   const job = useJob(async () => {
+    if (cannotSave) throw new AppError("err.webview");
     const { workbook } = await import("../lib/excel");
     const file = await workbook(i, company, perms, range, send);
     if (still() && await saveFile(`AxialKitchen-${company.slug}-${range.from}-${range.to}.xlsx`, file)) toast(t("exported"));

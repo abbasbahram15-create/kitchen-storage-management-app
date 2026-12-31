@@ -1,22 +1,21 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { signOut } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { daysUntil } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { WorkspaceContext, type Workspace } from "../lib/workspace";
-import { Dialog, Loading, OfflineBar } from "../ui/kit";
+import { Dialog, OfflineBar } from "../ui/kit";
 import { Icon, Logo, type IconName } from "../ui/icons";
 import { Available } from "./Available";
 import { Customers } from "./Customers";
 import { Help } from "./Help";
 import { History } from "./History";
+import { Overview } from "./Overview";
 import { Received } from "./Received";
 import { Settings } from "./Settings";
 import { Used } from "./Used";
 import { Users } from "./Users";
-
-const Overview = lazy(() => import("./Overview").then((m) => ({ default: m.Overview })));
 
 interface Tab { path: string; word: Word; icon: IconName; page: React.ReactNode }
 
@@ -67,12 +66,10 @@ export function Kitchen({ workspace: w, unread = 0, notice, onLeave }: { workspa
           <OfflineBar />
           {notice && <p className="bar">{notice}</p>}
           {w.manager && !w.support && left <= 7 && <p className="bar">{t("ending_soon", { days: days(left, true) })}</p>}
-          <Suspense fallback={<div className="page"><Loading /></div>}>
-            <Routes>
-              {tabs.map((x) => <Route key={x.path} path={x.path} element={<div className="page">{x.page}</div>} />)}
-              <Route path="*" element={<Navigate to={`${w.base}/${tabs[0].path}`} replace />} />
-            </Routes>
-          </Suspense>
+          <Routes>
+            {tabs.map((x) => <Route key={x.path} path={x.path} element={<div className="page">{x.page}</div>} />)}
+            <Route path="*" element={<Navigate to={`${w.base}/${tabs[0].path}`} replace />} />
+          </Routes>
         </main>
         <nav className="bottom">
           {low.map((x) => link(x))}
