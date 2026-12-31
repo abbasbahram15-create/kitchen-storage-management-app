@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta http-equiv="Content-Security-Policy" content="%RULES%" />
+    <meta name="referrer" content="no-referrer" />
+    <title>AxialKitchen</title>
+    <meta name="description" content="Company kitchen stock, meals and headcount in one place." />
+    <meta name="theme-color" content="#3a1d46" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <style>
+      #start{min-height:100vh;box-sizing:border-box;display:grid;place-content:center;justify-items:center;gap:1rem;padding:1.5rem;text-align:center;font:1.0625rem/1.6 "Segoe UI",Tahoma,sans-serif;background:#ecf0f1;color:#12242b}
+      body{margin:0}#start p{margin:0;max-width:26rem}#start img{width:64px;height:64px}
+      #start a{padding:.75rem 1.5rem;border-radius:8px;background:#f0ae1b;color:#12242b;font-weight:600;text-decoration:none}
+      #start:not(.said) img{animation:wait 1.2s ease-in-out infinite alternate}@keyframes wait{to{opacity:.35}}
+    </style>
+  </head>
+  <body>
+    <div id="root"><main id="start"><img src="icon.svg" alt="AxialKitchen" /></main></div>
+    <script src="start.js"></script>
+  </body>
+</html>

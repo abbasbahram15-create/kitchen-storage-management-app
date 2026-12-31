@@ -3,7 +3,7 @@ import type { Item, Receipt, Unit } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { isoDay, newSend, parseAmount, parseCash, tidy, useDraft } from "../lib/tools";
 import { useList, useSend, useWorkspace } from "../lib/workspace";
-import { AlreadySaved, Button, Choice, Combo, Confirm, DateField, Dialog, Empty, MoneyField, NumberField, RangePicker, Show, TextField, fold, isKey, now, useJob, useRange, useToast } from "../ui/kit";
+import { AlreadySaved, Button, Choice, Combo, Confirm, DateField, Dialog, Empty, NumberField, RangePicker, Show, TextField, fold, isKey, now, useJob, useRange, useToast } from "../ui/kit";
 import { Day, Days, Row } from "./shared";
 
 export function Received() {
@@ -48,20 +48,21 @@ function ReceiptForm({ old, onClose }: { old: Receipt | null; onClose: () => voi
   const change = old ? (c: Partial<Form>) => setEdit((e) => ({ ...e, ...c })) : changeDraft;
   const [deleting, setDeleting] = useState(false);
   const again = useRef(false);
-  const known = items.find((x) => fold(x.name) === fold(f.item)), unit = known?.unit ?? f.unit;
+  const find = (name: string) => items.find((x) => fold(x.name) === fold(name));
+  const known = find(f.item), unit = known?.unit ?? f.unit;
 
   // Whichever price was typed last leads; the other follows the amount. What is paid is whole dinars,
   // but the price of one egg out of a tray may need a fraction.
   const follow = (next: Form): Partial<Form> => {
-    const q = parseAmount(next.qty, (known?.unit ?? next.unit) === "piece"), lead = parseCash(next[next.typed]);
+    const q = parseAmount(next.qty, (find(next.item)?.unit ?? next.unit) === "piece", old?.qty), lead = next.typed === "price" ? parseCash(next.price, 2) : parseCash(next.total);
     const other = next.typed === "price" ? "total" : "price";
     return { [other]: q && lead !== null ? (next.typed === "price" ? tidy(q * lead, 0) : tidy(lead / q, 2)) : "" };
   };
   const set = (c: Partial<Form>) => change({ ...c, ...follow({ ...f, ...c }) });
 
   const job = useJob(async () => {
-    const qty = parseAmount(f.qty, unit === "piece"), total = parseCash(f.total);
-    const values = { p_qty: qty, p_total: total === null ? null : Math.round(total), p_on: f.on, p_note: f.note };
+    const qty = parseAmount(f.qty, unit === "piece", old?.qty);
+    const values = { p_qty: qty, p_total: parseCash(f.total), p_on: f.on, p_note: f.note };
     if (old) await send("update_receipt", { p_id: old.id, p_item: known?.id ?? null, p_rev: old.rev, ...values });
     else await send("add_receipt", { p_item: f.item, p_unit: known?.unit ?? f.unit, p_send: f.send, ...values });
     toast(`${t("saved")}: ${i.fence(known?.name ?? f.item.trim())}${i.comma}${amount(qty ?? 0, known?.unit ?? f.unit)}`);
@@ -73,13 +74,13 @@ function ReceiptForm({ old, onClose }: { old: Receipt | null; onClose: () => voi
   return (
     <Dialog title={t(old ? "edit_delivery" : "add_delivery")} onClose={onClose} onSubmit={save} error={job.error}
       actions={<>{old ? <Button className="start" look="quiet" icon="trash" onClick={() => setDeleting(true)}>{t("delete")}</Button> : <Button type="submit" disabled={job.busy} onClick={() => { again.current = true; }}>{t("save_another")}</Button>}<Button type="submit" look="main" busy={job.busy} onClick={() => { again.current = false; }}>{t("save")}</Button></>}>
-      <Combo label={t("item")} value={f.item} placeholder={t("item_hint")} options={items} onText={(item) => change({ item })} onPick={(o) => change({ item: o.name, unit: o.unit })}
+      <Combo label={t("item")} value={f.item} placeholder={t("item_hint")} options={items} onText={(item) => set({ item })} onPick={(o) => set({ item: o.name, unit: o.unit })}
         detail={(o) => o.left !== undefined ? t("left_n", { n: amount(o.left, o.unit) }) : t(o.unit === "kg" ? "unit_kg" : "unit_piece")} free={!old} other={old ? undefined : (name) => t("new_item", { name })} empty={old ? t("nothing_found") : undefined} />
-      <Choice label={t("measured_in")} value={unit} disabled={!!known || !!old} onChange={(u) => change({ unit: u })} options={[{ value: "kg", label: t("unit_kg") }, { value: "piece", label: t("unit_piece") }]} />
-      <NumberField exact={unit} label={t("amount")} suffix={t(unit)} value={f.qty} onChange={(qty) => set({ qty })} />
+      <Choice label={t("measured_in")} value={unit} disabled={!!known || !!old} onChange={(u) => set({ unit: u })} options={[{ value: "kg", label: t("unit_kg") }, { value: "piece", label: t("unit_piece") }]} />
+      <NumberField kind={unit} was={old?.qty} label={t("amount")} suffix={t(unit)} value={f.qty} onChange={(qty) => set({ qty })} />
       <div className="pair">
-        <MoneyField decimals={2} label={t(unit === "kg" ? "price_per_kg" : "price_per_piece")} suffix={t("iqd")} read={(n) => i.money(n, true)} value={f.price} onChange={(price) => set({ price, typed: "price" })} />
-        <MoneyField label={t("total_cost")} suffix={t("iqd")} read={(n) => i.money(n)} value={f.total} onChange={(total) => set({ total, typed: "total" })} />
+        <NumberField kind="price" label={t(unit === "kg" ? "price_per_kg" : "price_per_piece")} suffix={t("iqd")} value={f.price} onChange={(price) => set({ price, typed: "price" })} />
+        <NumberField kind="dinars" label={t("total_cost")} suffix={t("iqd")} value={f.total} onChange={(total) => set({ total, typed: "total" })} />
       </div>
       <p className="field-help">{t("price_hint")}</p>
       <DateField label={t("received_on")} value={f.on} onChange={(on) => change({ on })} />

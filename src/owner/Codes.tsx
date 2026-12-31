@@ -71,7 +71,7 @@ function MakeCodes({ onClose }: { onClose: () => void }) {
     <Dialog title={t("make_codes")} onClose={onClose} onSubmit={job.go} error={job.error} actions={<Button type="submit" look="main" busy={job.busy}>{t("make_codes")}</Button>}>
       <Length days={days} onChange={setDays} />
       <DateField future label={t("use_before")} value={until} onChange={setUntil} />
-      <NumberField whole label={t("how_many")} value={count} onChange={setCount} />
+      <NumberField kind="whole" label={t("how_many")} value={count} onChange={setCount} />
       <TextField label={t("code_note")} value={note} maxLength={200} onChange={setNote} />
     </Dialog>
   );

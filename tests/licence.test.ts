@@ -144,7 +144,7 @@ describe("update gate", () => {
     // Checked inside a rolled-back transaction so tests running alongside are not locked out.
     const co = await makeCompany(admin.c);
     const claims = Buffer.from((await co.chef.auth.getSession()).data.session!.access_token.split(".")[1], "base64url").toString();
-    const call = (build: string) => sql(`begin; update app.config set min_build = 50;
+    const call = (build: string) => sql(`begin; update app.config set build = 50;
       select set_config('request.headers', '{"x-app-build":"${build}"}', true), set_config('request.jwt.claims', '${claims}', true);
       set local role authenticated; select public.list_items('${co.id}'); rollback;`);
     expect(() => call("49")).toThrow(/err\.update/);

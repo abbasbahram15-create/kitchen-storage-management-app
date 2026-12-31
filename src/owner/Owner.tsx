@@ -1,14 +1,14 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router";
-import { AppError, call, signOut, supabase, type Me, type OwnerCompany } from "../lib/api";
+import { AppError, authenticator, call, signOut, supabase, type Me, type OwnerCompany } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { digits } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { FULL } from "../lib/workspace";
 import { Kitchen } from "../kitchen/Kitchen";
 import { LanguageButton } from "../pages/Contacts";
-import { Button, Loading, OfflineBar, Problem, Show, TextField, useJob } from "../ui/kit";
+import { Button, LoadProblem, Loading, OfflineBar, Problem, Show, TextField, useJob } from "../ui/kit";
 import { Icon, Logo, type IconName } from "../ui/icons";
 import { Codes } from "./Codes";
 import { Companies } from "./Companies";
@@ -71,11 +71,10 @@ function Support() {
 function SecondStep() {
   const { t } = useI18n();
   const [code, setCode] = useState("");
-  const [factor, setFactor] = useState("");
-  useEffect(() => { void supabase.auth.mfa.listFactors().then(({ data }) => setFactor(data?.totp[0]?.id ?? "")); }, []);
+  const factor = useQuery({ queryKey: ["authenticator"], queryFn: authenticator });
   const job = useJob(async () => {
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor, code: digits(code).replace(/\D/g, "") });
-    if (error) throw new AppError(error.status === 429 ? "err.many_tries" : "err.auth_code");
+    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.data!, code: digits(code).replace(/\D/g, "") });
+    if (error) throw new AppError(error.status === 429 ? "err.many_tries" : error.name === "AuthRetryableFetchError" ? "err.network" : "err.auth_code");
   });
   return (
     <div className="gate">
@@ -85,8 +84,9 @@ function SecondStep() {
         <form onSubmit={(e) => { e.preventDefault(); void job.go(); }}>
           <TextField label={t("auth_code")} value={code} onChange={setCode} inputMode="numeric" autoComplete="one-time-code" dir="ltr" maxLength={7} autoFocus />
           {job.error && <Problem text={job.error} />}
-          <Button type="submit" look="main" busy={job.busy} disabled={!factor}>{t("verify")}</Button>
+          <Button type="submit" look="main" busy={job.busy} disabled={!factor.data}>{t("verify")}</Button>
         </form>
+        {factor.error && !factor.data && <LoadProblem error={factor.error} retry={factor.refetch} />}
         <Button look="quiet" onClick={signOut}>{t("signout")}</Button>
       </main>
     </div>

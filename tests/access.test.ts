@@ -42,7 +42,7 @@ describe("who can call what", () => {
     expect(names.sort()).toEqual(known.sort());
   });
   it("gives strangers only the public prices", () => {
-    expect(sql("select string_agg(proname, ',') from pg_proc where pronamespace in ('public'::regnamespace, 'app'::regnamespace) and has_function_privilege('anon', oid, 'execute')")).toBe("public_config");
+    expect(sql("select string_agg(proname, ',') from pg_proc where pronamespace in ('public'::regnamespace, 'app'::regnamespace) and has_function_privilege('anon', oid, 'execute')").split(",").sort()).toEqual(["may_upload", "public_config"]); // the first is a rule of the code store, not callable: see release.test.ts
   });
   it("exposes no table", async () => {
     expect(sql("select count(*) from pg_class c, unnest(array['anon','authenticated','service_role']) r where relnamespace = 'app'::regnamespace and relkind in ('r','v') and has_table_privilege(r, c.oid, 'select,insert,update,delete')")).toBe("0");

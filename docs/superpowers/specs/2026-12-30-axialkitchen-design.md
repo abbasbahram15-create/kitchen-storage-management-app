@@ -53,7 +53,7 @@ written to a history the manager can read. One manager plus at most 10 active us
   still on their way are dropped, so a slow connection cannot bring the last person back.
 - **Expired or locked:** no data is readable except the company name and status; help messages and
   code entry still work.
-- **Update gate:** the client polls `/version.json`; the server also refuses calls from old builds.
+- **Update gate:** the server refuses calls from old builds, and the app then offers only "Update now". The starter always runs the version the database names (see below).
 
 ## Approaches
 1. **One online app plus a thin Android wrapper (chosen).** One codebase; updates reach everyone at once.
@@ -61,6 +61,8 @@ written to a history the manager can read. One manager plus at most 10 active us
 3. A page inside Claude: customers would need Claude accounts, and there is no APK.
 
 ## How
-React + Vite static site on Netlify; Supabase (Postgres, Auth, one Edge Function). Tables sit in a
+React + Vite; Supabase (Postgres, Auth, one Edge Function). Tables sit in a
 schema the API does not expose; the app can only call permission-checked database functions.
-Android is a small Java WebView app locked to the site's address, with a bridge for saving files.
+Android is a small Java WebView app with a bridge for saving files.
+
+The owner hosts the web page themselves (31 Dec 2026). So that updates never depend on their website, what they host is only a starter (`site/`), which runs the current version from a public, closed store in Supabase. The Android app has the same starter inside and needs no website. Addresses use `#`, so any host and folder works.

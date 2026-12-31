@@ -25,7 +25,7 @@ function Preview() {
       const { as, update, language } = data.kitchen;
       if (as) { clearDrafts(); client.clear(); signInAs(as); setSeat((s) => ({ who: as, n: s.n + 1 })); scrollTo(0, 0); }
       if (language) other.current();
-      if (update) { publish(); document.dispatchEvent(new Event("visibilitychange")); }
+      if (update) { publish(); client.invalidateQueries({ queryKey: ["config"] }); }
     };
     const android = (e: MouseEvent) => { if ((e.target as Element).closest?.('a[href="#android"]')) { e.preventDefault(); toShell({ note: "android" }); } };
     addEventListener("message", hear);

@@ -19,7 +19,9 @@ create table app.config (
   phone text not null default '',
   email text not null default '',
   notice text not null default '',
-  min_build integer not null default 0,
+  site text not null default '',            -- the web page people open, on the owner's own website
+  build integer not null default 0,         -- the version everyone must use, and
+  folder text not null default '',          -- where its files are (see ..._release.sql)
   min_apk integer not null default 1,
   apk_url text not null default ''
 );

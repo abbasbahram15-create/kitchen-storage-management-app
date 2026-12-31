@@ -115,7 +115,7 @@ it("pages through the history of one kitchen only", async () => {
 describe("the tables themselves", () => {
   it("label every row with its company", () => {
     const all = sql("select string_agg(tablename, ',') from pg_tables where schemaname = 'app'").split(",");
-    expect(all.filter((t) => !tables().includes(t)).sort()).toEqual(["companies", "config", "platform_admins"]);
+    expect(all.filter((t) => !tables().includes(t)).sort()).toEqual(["companies", "config", "platform_admins", "release"]);
   });
   it("cannot tie a row of one company to a row of another, even if a function had a mistake", () => {
     // Every link between two labelled tables must carry the label too.

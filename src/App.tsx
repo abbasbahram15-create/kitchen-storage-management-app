@@ -2,10 +2,10 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, Route, Routes } from "react-router";
 import type { Session } from "@supabase/supabase-js";
-import { AppError, askedToLeave, call, cleared, leave, onRefusal, setHere, signOut, signedOut, supabase, type Config, type Me } from "./lib/api";
+import { AppError, askedToLeave, call, cleared, leave, newcomer, onRefusal, passInBrowser, setHere, signOut, signedOut, supabase, type Me } from "./lib/api";
 import { useI18n } from "./lib/i18n";
 import { apkVersion, clearDrafts, someoneElse } from "./lib/tools";
-import { useUpdateNeeded } from "./lib/update";
+import { useConfig, useUpdateNeeded } from "./lib/config";
 import { FULL } from "./lib/workspace";
 import { Kitchen } from "./kitchen/Kitchen";
 import { Landing } from "./pages/Landing";
@@ -31,21 +31,32 @@ export function App() {
   const { show, wipe } = useToasts();
   const say = useRef(t);
   say.current = t;
-  const updateNeeded = useUpdateNeeded();
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const config = useConfig(), updateNeeded = useUpdateNeeded(config.data);
+  /** undefined: not known yet. "waiting": there is a pass, but the server could not be reached to renew it. */
+  const [session, setSession] = useState<Session | null | undefined | "waiting">(undefined);
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event, s) => {
-      // The next person on this device starts clean, however the last one left: also when another window
-      // changed who is signed in while this one slept. Someone who did not ask to leave is told.
+    let opening = true;
+    // The next person on this device starts clean, however the last one left: also when another window
+    // changed who is signed in while this one slept. Someone who did not ask to leave is told.
+    const now = (s: Session | null) => {
       const left = setHere(s?.user.id ?? null), other = !!s && someoneElse(s.user.id);
-      if (event === "SIGNED_OUT" || left || other) { clearDrafts(); client.clear(); wipe(); }
-      if (event === "SIGNED_OUT" && !askedToLeave()) show(say.current("signed_out"));
+      if (!s || left || other) { clearDrafts(); client.removeQueries({ predicate: (q) => q.queryKey[0] !== "config" }); client.getMutationCache().clear(); wipe(); }
+      if (!s && !askedToLeave() && (left || (opening && !passInBrowser()))) show(say.current("signed_out"));
       setSession(s);
+    };
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === "INITIAL_SESSION") { opening = false; if (!s) return setSession(passInBrowser() ? "waiting" : null); }
+      // Another window says that someone left, but the next person has signed in since: their own news follows.
+      if (event === "SIGNED_OUT" && passInBrowser() && !askedToLeave()) return;
+      now(s);
     });
-    const look = () => { if (cleared()) void leave(); };
-    addEventListener("storage", look); document.addEventListener("visibilitychange", look);
-    return () => { data.subscription.unsubscribe(); removeEventListener("storage", look); document.removeEventListener("visibilitychange", look); };
+    // Only this window needs tidying: telling the others again would reach whoever signs in next.
+    const look = () => { if (cleared()) now(null); };
+    // A window that was busy hears of a sign-out after the sign-in that followed it. The pass itself is what counts.
+    const changed = () => { look(); void newcomer().then((s) => { if (s && passInBrowser()) now(s); }); };
+    addEventListener("storage", changed); document.addEventListener("visibilitychange", look);
+    return () => { data.subscription.unsubscribe(); removeEventListener("storage", changed); document.removeEventListener("visibilitychange", look); };
   }, [client, show, wipe]);
   // Someone's time ran out while they were working: ask again who they are. Someone signed out by a new password,
   // or removed, leaves after one more question; asking the usual way would be refused over and over.
@@ -57,8 +68,7 @@ export function App() {
     void signedOut().then((yes) => (yes ? leave() : undefined)).finally(() => { asking.current = false; });
   }), [client]);
 
-  const config = useQuery({ queryKey: ["config"], queryFn: () => call<Config>("public_config"), staleTime: 300_000 });
-  const uid = session?.user.id;
+  const uid = session === "waiting" ? undefined : session?.user.id;
   const me = useQuery({ queryKey: ["me", uid], queryFn: () => call<Me>("me"), enabled: !!uid });
   const gone = me.error instanceof AppError && me.error.key === "err.signin";
 
@@ -67,8 +77,9 @@ export function App() {
   if (updateNeeded)
     return <Blocked title={t("update_title")} text={t("update_text")} action={t("update_now")} run={() => location.reload()} />;
 
-  if (session === undefined || (uid && !me.data)) {
-    if (me.error && !gone) return <div className="gate"><header className="land-top"><Logo /></header><div className="gate-box"><LoadProblem error={me.error} retry={me.refetch} /><Button look="quiet" onClick={signOut}>{t("signout")}</Button></div></div>;
+  if (session === undefined || session === "waiting" || (uid && !me.data)) {
+    const trouble = session === "waiting" ? new AppError("err.network") : gone ? null : me.error;
+    if (trouble) return <div className="gate"><header className="land-top"><Logo /></header><div className="gate-box"><LoadProblem error={trouble} retry={session === "waiting" ? () => location.reload() : me.refetch} /><Button look="quiet" onClick={signOut}>{t("signout")}</Button></div></div>;
     return <div className="gate"><header className="land-top"><Logo /></header><div className="gate-box"><Loading /></div></div>;
   }
   if (!uid || !me.data)

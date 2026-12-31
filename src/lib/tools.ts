@@ -16,21 +16,29 @@ export function parseNumber(text: string): number | null {
 }
 /** 1,250 kg could be a tonne and a quarter or a bag, and 1.250 eggs are not one and a quarter. A person has to say which. */
 export const unclear = (text: string, pieces = false) => (pieces ? /^[1-9]\d{0,2}[.,]\d{3}$/ : /^[1-9]\d{0,2},\d{3}$/).test(latin(text));
-export const parseAmount = (text: string, pieces = false) => (unclear(text, pieces) ? null : parseNumber(text));
+/** Reads an amount of kilograms or pieces. A comma one digit out of place, as in 1,2000, gives null like everything else
+ *  that is not clear. `was` is the amount in the books, which is always taken back as it stands. */
+export function parseAmount(text: string, pieces = false, was?: number): number | null {
+  if (was !== undefined && text === tidy(was)) return was;
+  const s = latin(text);
+  if (unclear(text, pieces) || /^[1-9]\d*,\d{3,}$/.test(s)) return null;
+  // Pieces are counted, so a comma can only stand for thousands and a dot for a half or a quarter.
+  if (pieces && !/^(\d+|[1-9]\d{0,2}([,٬ ]\d{3})+)(\.\d{0,2})?$|^\.\d{1,2}$/.test(s)) return null;
+  return parseNumber(text);
+}
 
 /** Reads money. Nobody pays a thousandth of a dinar, so groups of three behind the same mark are thousands: 1.250 is 1,250.
- *  What fits no way of writing money, such as 150,0000, gives null: a wrong guess is a thousand times too much or too little. */
-export function parseCash(text: string): number | null {
+ *  What fits no way of writing it gives null, because one digit deleted from 25,000 leaves 25,00: a wrong guess is a hundred
+ *  times too much or too little. Only prices may have decimals, after a dot. */
+export function parseCash(text: string, decimals: 0 | 2 = 0): number | null {
   const s = latin(text);
-  if (/^[1-9]\d{0,2}([.,٬ ])\d{3}(\1\d{3})*$/.test(s)) return Number(s.replace(/\D/g, ""));
-  const thousands = /^[1-9]\d{0,2}([,٬ ])\d{3}(\1\d{3})*\.\d*$/.test(s);
-  return thousands || /^\d*[.,]?\d{0,2}$/.test(s) ? parseNumber(s) : null;
+  if (/^(\d+|[1-9]\d{0,2}([.,٬ ])\d{3}(\2\d{3})*)$/.test(s)) return Number(s.replace(/\D/g, ""));
+  const cents = /^(\d*|[1-9]\d{0,2}([,٬ ])\d{3}(\2\d{3})*)\.(\d*)$/.exec(s);
+  const noughts = cents && /^0*$/.test(cents[4]) && cents[1].length > 3; // 1250.00, as copied from an invoice
+  return cents && s !== "." && (noughts || (decimals === 2 && cents[4].length <= 2)) ? Number(s.replace(/[^\d.]/g, "")) : null;
 }
 /** People, days, codes: a dot or a comma can only stand for thousands. */
-export function parseWhole(text: string): number | null {
-  const n = parseCash(text);
-  return n !== null && Number.isInteger(n) ? n : null;
-}
+export const parseWhole = (text: string) => parseCash(text);
 /** 0.1 + 0.2 style leftovers do not belong in a form field. */
 export const tidy = (n: number, decimals = 3) => String(Number(n.toFixed(decimals)));
 

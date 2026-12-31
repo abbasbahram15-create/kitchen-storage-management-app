@@ -1,7 +1,5 @@
 plugins { id 'com.android.application' version '8.13.2' }
 
-// The one site this app opens. Override with -PsiteUrl=https://...
-def siteUrl = findProperty('siteUrl') ?: 'https://axialkitchen.netlify.app'
 def signing = new Properties()
 def signingFile = rootProject.file('keystore.properties') // never committed, see CLAUDE.md
 if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
@@ -13,12 +11,13 @@ android {
         applicationId 'app.axialkitchen'
         minSdk 26
         targetSdk 36
-        // Raise both for every new APK. The site reads versionCode and refuses anything below app.config.min_apk.
+        // Raise both for every new APK. The page reads versionCode and refuses anything below app.config.min_apk.
         versionCode 1
         versionName '1.0'
-        buildConfigField 'String', 'SITE', "\"${siteUrl}\""
     }
     buildFeatures { buildConfig true }
+    // The starter, already told which database is ours. npm run release -- --apk makes it first.
+    sourceSets { main { assets.srcDirs = ['../../dist/site'] } }
     signingConfigs {
         release {
             if (signing.storeFile) {

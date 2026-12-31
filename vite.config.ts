@@ -1,41 +1,42 @@
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 
 // Minutes since 1970: always rises, so "newer" never depends on anyone remembering to bump a number.
 const build = Number(process.env.BUILD) || Math.floor(Date.now() / 60_000);
+const out = process.env.OUT ?? "dist";
 
-/** Writes the files that only exist once the build number and database address are known. */
-const siteFiles = (supabaseUrl: string): Plugin => ({
-  name: "site-files",
-  generateBundle() {
-    this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ build }) });
-    const csp = [
-      "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self'",
-      `connect-src 'self' ${supabaseUrl}`, "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+/** Makes out/site: the starter for the owner's website and the Android app, told which database is ours. It works from
+ *  any host and any folder, because its rules are in the page itself and all its links are relative. */
+const starter = (database: string, key: string): Plugin => ({
+  name: "starter", apply: "build",
+  closeBundle() {
+    const code = `${database}/storage/v1/object/public/app/`;
+    const rules = [
+      "default-src 'none'", `script-src 'self' ${code}`, `style-src 'self' 'unsafe-inline' ${code}`, `font-src ${code}`, "img-src 'self' data: blob:",
+      `connect-src ${database}`, "manifest-src 'self'", "worker-src 'self' blob:", "base-uri 'none'", "form-action 'self'",
     ].join("; ");
-    this.emitFile({
-      type: "asset", fileName: "_headers", source: `/*
-  Content-Security-Policy: ${csp}
-  Strict-Transport-Security: max-age=31536000; includeSubDomains
-  X-Content-Type-Options: nosniff
-  X-Frame-Options: DENY
-  Referrer-Policy: no-referrer
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
-  Cache-Control: no-cache
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
-`,
-    });
-    this.emitFile({ type: "asset", fileName: "_redirects", source: "/assets/* /404.html 404\n/* /index.html 200\n" });
+    rmSync(`${out}/site`, { recursive: true, force: true }); mkdirSync(`${out}/site`, { recursive: true });
+    for (const f of readdirSync("site")) {
+      if (!/\.(html|js)$/.test(f)) { copyFileSync(`site/${f}`, `${out}/site/${f}`); continue; }
+      writeFileSync(`${out}/site/${f}`, readFileSync(`site/${f}`, "utf8").replace("%RULES%", rules).replace("%DATABASE%", database).replace("%KEY%", key));
+    }
+    writeFileSync(`${out}/build.json`, JSON.stringify({ build, database, key }));
   },
 });
 
-export default defineConfig(({ mode }) => {
+// out/app is the app itself. It goes to the database's public store, see scripts/release.mjs.
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   if (!env.VITE_SUPABASE_URL || !env.VITE_SUPABASE_KEY) throw new Error("Set VITE_SUPABASE_URL and VITE_SUPABASE_KEY (see .env.example)");
   return {
-    plugins: [react(), siteFiles(new URL(env.VITE_SUPABASE_URL).origin)],
+    plugins: [react(), starter(new URL(env.VITE_SUPABASE_URL).origin, env.VITE_SUPABASE_KEY)],
     define: { __BUILD__: build },
-    build: { target: "es2020", assetsInlineLimit: 0 },
+    base: command === "build" ? "./" : "/",
+    publicDir: command === "build" ? false : "site",
+    build: {
+      target: "es2020", assetsInlineLimit: 0, chunkSizeWarningLimit: 700, outDir: `${out}/app`, emptyOutDir: true, cssCodeSplit: false, modulePreload: { polyfill: false },
+      rollupOptions: { input: { main: "src/main.tsx" }, output: { entryFileNames: "main.js", chunkFileNames: "[name]-[hash].js", assetFileNames: (a) => (a.names[0]?.endsWith(".css") ? "main.css" : "[name]-[hash][extname]") } },
+    },
   };
 });

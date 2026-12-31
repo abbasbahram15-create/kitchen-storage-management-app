@@ -10,20 +10,17 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
-import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
-import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
@@ -35,14 +32,18 @@ import java.io.OutputStream;
 import java.util.Collections;
 import java.util.Set;
 
-/** Shows the AxialKitchen site and nothing else. Every other address opens outside the app. */
+/**
+ * Runs AxialKitchen and nothing else. Only the starter (site/ in the project) is inside the app; it fetches the current
+ * version from the database's public store. So a new version needs no new APK, and no website has to be up.
+ * Every other address opens outside the app.
+ */
 public class MainActivity extends Activity {
-    private static final Uri SITE = Uri.parse(BuildConfig.SITE);
+    /** Android keeps this address for files inside an app. Nothing is ever asked for there. */
+    private static final String HOST = WebViewAssetLoader.DEFAULT_DOMAIN, SITE = "https://" + HOST;
     private static final Set<String> OUTSIDE = Set.of("https", "tel", "mailto");
     private static final int SAVE = 1;
 
     private WebView web;
-    private View offline;
     private byte[] file; // waiting for the person to choose where it goes
 
     @Override
@@ -52,9 +53,7 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(getColor(R.color.plum));
         web = new WebView(this);
-        offline = offlineView();
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        root.addView(offline, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         root.setOnApplyWindowInsetsListener((v, insets) -> pad(v, insets));
 
@@ -71,10 +70,10 @@ public class MainActivity extends Activity {
         web.setDownloadListener((url, agent, disposition, mime, length) -> openOutside(Uri.parse(url)));
         // Only pages from our own site can reach this, unlike addJavascriptInterface.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(web, "AxialAndroid", Collections.singleton(BuildConfig.SITE),
+            WebViewCompat.addWebMessageListener(web, "AxialAndroid", Collections.singleton(SITE),
                 (view, message, origin, mainFrame, reply) -> { if (mainFrame) receive(message.getData()); });
         }
-        web.loadUrl(BuildConfig.SITE + "/");
+        web.loadUrl(SITE + "/index.html");
     }
 
     /** Keeps the page clear of the status bar, the navigation bar and the keyboard. */
@@ -89,7 +88,7 @@ public class MainActivity extends Activity {
     }
 
     private static boolean isOurs(Uri u) {
-        return "https".equals(u.getScheme()) && SITE.getAuthority() != null && SITE.getAuthority().equals(u.getAuthority());
+        return "https".equals(u.getScheme()) && HOST.equals(u.getAuthority());
     }
 
     private void openOutside(Uri u) {
@@ -102,32 +101,19 @@ public class MainActivity extends Activity {
     }
 
     private class Client extends WebViewClient {
-        private boolean failed;
+        private final WebViewAssetLoader files = new WebViewAssetLoader.Builder()
+            .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(MainActivity.this)).build();
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            return files.shouldInterceptRequest(request.getUrl());
+        }
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            Uri u = request.getUrl();
-            // A new APK has to go through the browser, which can hand it to the installer.
-            if (isOurs(u) && !(u.getPath() != null && u.getPath().endsWith(".apk"))) return false;
-            openOutside(u);
+            if (isOurs(request.getUrl())) return false;
+            openOutside(request.getUrl()); // also a new APK: the browser can hand it to the installer
             return true;
-        }
-
-        @Override
-        public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-            failed = false;
-        }
-
-        @Override
-        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (!request.isForMainFrame()) return;
-            failed = true;
-            offline.setVisibility(View.VISIBLE);
-        }
-
-        @Override
-        public void onPageFinished(WebView view, String url) {
-            if (!failed) offline.setVisibility(View.GONE);
         }
 
         @Override
@@ -135,28 +121,6 @@ public class MainActivity extends Activity {
             recreate(); // the phone ran out of memory: start the page again instead of closing
             return true;
         }
-    }
-
-    private View offlineView() {
-        int gap = Math.round(20 * getResources().getDisplayMetrics().density);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(gap, gap, gap, gap);
-        box.setBackgroundColor(getColor(R.color.plum));
-        TextView text = new TextView(this);
-        text.setText(R.string.offline);
-        text.setTextColor(Color.WHITE);
-        text.setTextSize(18);
-        text.setGravity(Gravity.CENTER);
-        text.setPadding(0, 0, 0, gap);
-        Button again = new Button(this);
-        again.setText(R.string.try_again);
-        again.setOnClickListener(v -> web.loadUrl(BuildConfig.SITE + "/"));
-        box.addView(text, new LinearLayout.LayoutParams(-2, -2));
-        box.addView(again, new LinearLayout.LayoutParams(-2, -2));
-        box.setVisibility(View.GONE);
-        return box;
     }
 
     /** The page hands over an Excel file; the person chooses where it is kept. */
@@ -198,10 +162,6 @@ public class MainActivity extends Activity {
     @SuppressLint("GestureBackNavigation")
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (offline.getVisibility() == View.VISIBLE) {
-            super.onBackPressed();
-            return;
-        }
         // An open form or question closes first. Only then does Back leave the tab.
         web.evaluateJavascript("!!(window.axialBack && window.axialBack())", closed -> {
             if ("true".equals(closed) || isDestroyed()) return;

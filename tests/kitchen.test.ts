@@ -244,10 +244,15 @@ describe("people", () => {
   it("lets a manager's correction fix how a contractor is written, and not a chef's typing", async () => {
     await add({ p_contractors: [{ name: "al noor", workers: 5 }] }); await add({ p_meal: "dinner", p_contractors: [{ name: "AL NOOR", workers: 6 }] });
     expect(await rpc(co.chef, "list_contractors", { p_company: co.id })).toEqual(["al noor"]);
-    const h = (await list()).find((x) => x.meal === "lunch");
+    const h = (await list()).find((x) => x.meal === "lunch"), dinner = (await list()).find((x) => x.meal === "dinner");
     await rpc(co.manager, "update_headcount", { p_company: co.id, p_id: h.id, p_on: h.date, p_meal: "lunch", p_customers: 40, p_employees: 12, p_contractors: [{ name: "Al Noor", workers: 5 }], p_rev: h.rev });
     expect((await list()).map((x) => x.contractors[0].name)).toEqual(["Al Noor", "Al Noor"]);
-    expect((await rpc<any[]>(co.manager, "list_history", { p_company: co.id }))[0]).toMatchObject({ action: "people.edit", before: { contractors: [{ name: "al noor" }] }, after: { contractors: [{ name: "Al Noor" }] } });
+    // A form of another meal, opened before the correction, still holds the old name: it must not put that back.
+    const save = (o: object) => rpc(co.manager, "update_headcount", { p_company: co.id, p_id: dinner.id, p_on: dinner.date, p_meal: "dinner", p_customers: 12, p_employees: 12, ...o });
+    expect(await key(save({ p_contractors: dinner.contractors, p_rev: dinner.rev }))).toBe("err.changed");
+    const now = (await list()).find((x) => x.meal === "dinner"); await save({ p_contractors: now.contractors, p_rev: now.rev });
+    const lunch = (await list()).find((x) => x.meal === "lunch"); expect(lunch.rev, "nothing was renamed, so nothing else changed").toBe(h.rev + 1);
+    expect((await rpc<any[]>(co.manager, "list_history", { p_company: co.id }))[1]).toMatchObject({ action: "people.edit", before: { contractors: [{ name: "al noor" }] }, after: { contractors: [{ name: "Al Noor" }] } });
   });
   it("takes each meal once a day, and saves nothing from a refused entry", async () => {
     await add();

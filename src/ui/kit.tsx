@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppError, MEALS, type Meal } from "../lib/api";
 import { useI18n, type I18n } from "../lib/i18n";
-import { addDays, isoDay, parseCash, tidy, unclear, useOnline, useToday } from "../lib/tools";
+import { addDays, digits, isoDay, parseAmount, parseCash, tidy, unclear, useOnline, useToday } from "../lib/tools";
 import type { Word } from "../lib/words";
 import { dateProblem } from "../lib/workspace";
 import { Icon, type IconName } from "./icons";
@@ -46,32 +46,44 @@ type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value
 export function TextField({ label, help, error, onChange, ...rest }: TextProps) {
   return <Field label={label} help={help} error={error}>{(id, told) => <input id={id} {...told} autoComplete="off" {...rest} onChange={(e) => onChange(e.target.value)} />}</Field>;
 }
-/** Numbers as text, so phones show the number pad and Arabic digits work. */
-export function NumberField({ suffix, whole, exact, ...rest }: TextProps & { suffix?: string; whole?: boolean; /** Read with parseAmount: 1,250 is asked about, not guessed. */ exact?: "kg" | "piece" }) {
-  const { t } = useI18n();
-  const { label, help, error, onChange, ...input } = rest;
-  const asks = exact && unclear(input.value, exact === "piece") && t("comma_unclear", { a: tidy(parseCash(input.value)!), b: tidy(parseCash(input.value)! / 1000) });
+/** What a number box is for: how it is read, how many decimals it keeps, and an example for someone who typed it unclearly. */
+const NUMBERS = { kg: [3, "12.5"], piece: [3, "120"], whole: [0, "250"], dinars: [0, "1500000"], price: [2, "216.5"], dollars: [2, "99.5"] } as const;
+/** Numbers as text, so phones show the number pad and Arabic digits work. Nothing is guessed: what is not clear is asked about,
+ *  and a Dialog does not save it. The box ends up with plain digits, because typing around commas turns 150,000 into something
+ *  else by one key. How the app reads it stands under it when marks were typed or the sum is large, so a missing nought shows. */
+export function NumberField({ kind, was, suffix, ...rest }: TextProps & { kind: keyof typeof NUMBERS; suffix?: string; /** The amount already in the books. */ was?: number }) {
+  const { t, qty, number, money } = useI18n();
+  const { label, help, error, onChange, value, ...input } = rest;
+  const [decimals, example] = NUMBERS[kind], amount = kind === "kg" || kind === "piece";
+  const [typing, setTyping] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const form = box.current!.form, stop = () => setTyping(false);
+    form?.addEventListener("submit", stop, true);
+    return () => form?.removeEventListener("submit", stop, true);
+  }, []);
+  const n = amount ? parseAmount(value, kind === "piece", was) : parseCash(value, decimals === 2 ? 2 : 0);
+  const unread = value.trim() !== "" && n === null;
+  let says: string | undefined;
+  if (unread && amount && unclear(value, kind === "piece")) {
+    const a = parseCash(value)!, b = tidy(a / 1000);
+    says = t(parseAmount(b, kind === "piece") === null ? "number_unclear" : "comma_unclear", { a: tidy(a), b, n: tidy(a) });
+  } else if (unread && !typing) says = t("number_unclear", { n: example });
+  const marks = n !== null && digits(value.trim()) !== tidy(n, decimals) && (kind !== "kg" || /[^\d.]/.test(digits(value)));
+  const large = n !== null && n >= 1000 && (kind === "dinars" || kind === "price");
+  const reads = n !== null && kind !== "dollars" && (marks || large) ? (amount ? qty(n, kind) : kind === "whole" ? number(n) : money(n, kind === "price")) : null;
   return (
-    <Field label={label} help={help} error={asks || error}>
+    <Field label={label} help={reads ? <>{reads}{help && <><br />{help}</>}</> : help} error={says ?? error}>
       {(id, told) => (
         <div className="with-suffix">
-          <input id={id} {...told} inputMode={whole ? "numeric" : "decimal"} autoComplete="off" dir="ltr" {...input}
-            onChange={(e) => (e.target.value === "" || /^[\d٠-٩۰-۹.,،٫٬\s]*$/.test(e.target.value)) && onChange(e.target.value)} />
+          <input id={id} {...told} ref={box} inputMode={decimals ? "decimal" : "numeric"} autoComplete="off" dir="ltr" {...input} value={value} data-unread={unread || undefined}
+            onChange={(e) => { if (!/^[\d٠-٩۰-۹.,،٫٬\s]*$/.test(e.target.value)) return; setTyping(true); onChange(e.target.value); }}
+            onBlur={() => { setTyping(false); if (n !== null && tidy(n, decimals) !== value) onChange(tidy(n, decimals)); }} />
           {suffix && <span>{suffix}</span>}
         </div>
       )}
     </Field>
   );
-}
-/** An amount of money. The box keeps plain digits, because typing around commas turns 150,000 into something else by
- *  one key. `read` says the amount under it with its commas, while it is typed, so a missing nought shows. */
-export function MoneyField({ value, onChange, decimals = 0, read, ...rest }: Omit<Parameters<typeof NumberField>[0], "whole" | "exact" | "help"> & { decimals?: 0 | 2; read?: (n: number) => string }) {
-  const { t } = useI18n();
-  const [inside, setInside] = useState(false);
-  const n = parseCash(value);
-  const leave = () => { setInside(false); const plain = n === null ? value : tidy(n, decimals); if (plain !== value) onChange(plain); };
-  return <NumberField {...rest} value={value} onChange={onChange} onFocus={() => setInside(true)} onBlur={leave}
-    help={n !== null && n >= 1000 && read ? read(n) : undefined} error={!inside && value.trim() && n === null ? t("err.money") : rest.error} />;
 }
 export function PasswordField({ onChange, label, help, error, extra, ...rest }: TextProps & { extra?: ReactNode }) {
   const { t } = useI18n();
@@ -125,10 +137,11 @@ export function MealChoice({ value, onChange }: { value: Meal; onChange: (m: Mea
 /** Breakfast in the morning, lunch until late afternoon, dinner after. */
 export const likelyMeal = (): Meal => { const h = new Date().getHours(); return h < 11 ? "breakfast" : h < 17 ? "lunch" : "dinner"; };
 
-/** Type to search; the list opens under the field. `free` takes any name, and `other` says what a new one does. */
-export function Combo<T extends { name: string }>({ label, value, onText, onPick, options, detail, free, other, empty, placeholder, error }: {
+/** Type to search; the list opens under the field. `free` takes any name, and `other` says what a new one does.
+ *  With `respell`, Enter keeps a known name the way it was typed now: that is how a manager corrects its spelling. */
+export function Combo<T extends { name: string }>({ label, value, onText, onPick, options, detail, free, respell, other, empty, placeholder, error }: {
   label: string; value: string; onText: (v: string) => void; onPick: (o: T) => void; options: T[];
-  detail?: (o: T) => ReactNode; free?: boolean; other?: (typed: string) => string; empty?: string; placeholder?: string; error?: string;
+  detail?: (o: T) => ReactNode; free?: boolean; respell?: boolean; other?: (typed: string) => string; empty?: string; placeholder?: string; error?: string;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -142,7 +155,7 @@ export function Combo<T extends { name: string }>({ label, value, onText, onPick
     return [same.length > 0, [...same, ...rest].slice(0, 50), same.length + rest.length];
   }, [options, q]);
   // In a field that takes new names, Enter keeps what was typed unless the person chose with the arrows.
-  const at = moved ?? (exact || !free ? 0 : -1);
+  const at = moved ?? ((exact && !(respell && found[0].name !== value.trim())) || !free ? 0 : -1);
   const pick = (o: T) => { onPick(o); setMoved(null); setOpen(false); };
   const note = found.length ? (all > found.length ? t("more_items") : null) : q ? (other ? other(value.trim()) : empty) : options.length ? null : empty;
   useEffect(() => { if (open && moved !== null) document.getElementById(`${list}-${moved}`)?.scrollIntoView({ block: "nearest" }); }, [open, moved, list]);
@@ -200,12 +213,16 @@ export function Dialog({ title, onClose, children, actions, onSubmit, wide, erro
     (field && matchMedia("(pointer: fine)").matches ? field : d).focus();
     return () => d.close();
   }, []);
+  const [unread, setUnread] = useState(false);
   const submit = () => {
+    const box = ref.current!.querySelector<HTMLElement>("[data-unread]");
+    setUnread(!!box);
+    if (box) return box.focus();
     onSubmit!();
     // Once the fields have said what is wrong with them, go to the first one.
     setTimeout(() => ref.current?.querySelector<HTMLElement>('.field [aria-invalid="true"]')?.focus());
   };
-  const body = <><div className="dialog-body">{children}</div>{(actions || error) && <footer>{error && <Problem text={error} />}{actions}</footer>}</>;
+  const body = <><div className="dialog-body">{children}</div>{(actions || error) && <footer>{(unread || error) && <Problem text={unread ? t("err.unread") : error!} />}{actions}</footer>}</>;
   return (
     // A phone's Back button can close it without asking first.
     <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} tabIndex={-1} onCancel={(e) => { e.preventDefault(); onClose(); }} onClose={() => { if (!ref.current?.open) onClose(); }}>
@@ -257,6 +274,7 @@ export function useJob(run: () => Promise<unknown>, done?: () => void) {
       if (shown.current) done?.();
       return shown.current;
     } catch (e) {
+      if (isKey(e, "err.gone")) return false;
       if (!(e instanceof AppError)) console.error(e);
       // Someone else was quicker, or an earlier try did arrive: show how things stand.
       if (["err.sent_before", "err.changed", "err.missing", "err.network", "err.code_used", "err.username_taken"].some((k) => isKey(e, k))) client.invalidateQueries();

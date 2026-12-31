@@ -14,7 +14,7 @@ const fail = (k: string, vars?: Row): never => { throw new Fail(k, vars); };
 const text = (v: any, max: number, k: string) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s && s.length <= max ? s : fail(k); };
 
 export const PASSWORD = "sample-2026", FREE_CODE = "TRYK-TCHN-2345-6789";
-const config: Row = { price_month: 100, price_year: 1000, whatsapp: "", phone: "+964 000 000 0000", email: "sales@example.com", notice: "", min_build: 0, min_apk: 0, apk_url: "#android" };
+const config: Row = { price_month: 100, price_year: 1000, whatsapp: "", phone: "+964 000 000 0000", email: "sales@example.com", notice: "", site: "https://kitchen.example.com", build: 1, folder: "", min_apk: 0, apk_url: "#android" };
 const owner = { id: id(), email: "owner@example.com", name: "Owner" };
 const passwords = new Map<string, string>([[owner.id, PASSWORD]]);
 const companies: Row[] = [], members: Row[] = [], items: Row[] = [], receipts: Row[] = [], usages: Row[] = [], heads: Row[] = [], history: Row[] = [], help: Row[] = [], codes: Row[] = [];
@@ -259,6 +259,10 @@ const api: Record<string, (p: any) => unknown> = {
     if (heads.some((x) => x !== h && x.company_id === h.company_id && x.date === p.p_on && x.meal === p.p_meal)) fail("meal_exists");
     const list = contractors(p.p_contractors), { rev: _r, ...before } = copy(headJson(h));
     Object.assign(h, { rev: h.rev + 1, date: p.p_on, meal: p.p_meal, customers: p.p_customers, employees: p.p_employees, contractors: list });
+    for (const x of heads) if (x !== h && x.company_id === h.company_id) for (const c of x.contractors) {
+      const now = list.find((l) => key(l.name) === key(c.name) && l.name !== c.name);
+      if (now) { c.name = now.name; x.rev++; }
+    }
     const { rev: _n, ...after } = headJson(h);
     record(a, "people.edit", before, after);
   },
@@ -455,10 +459,8 @@ export function createClient(_url: string, _key: string, options: Row = {}) {
 }
 
 /** Pretends that a newer version was published. */
-export const publish = () => { newest_build = 2; };
-let newest_build = 1;
+export const publish = () => { config.build = 2; };
 window.fetch = async (url, init) => {
-  if (String(url).startsWith("/version.json")) return Response.json({ build: newest_build });
   await wait();
   if (String(url).includes("/auth/v1/")) { if (init?.method === "PUT") passwords.set(me()!, JSON.parse(String(init.body)).password); return Response.json({}); }
   try { return Response.json(account(JSON.parse(String(init?.body)))); } catch (e) { return Response.json({ error: (e as Error).message, detail: JSON.stringify((e as Fail).vars ?? {}) }, { status: 400 }); }

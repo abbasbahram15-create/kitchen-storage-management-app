@@ -15,7 +15,7 @@ export function Length({ days, onChange }: { days: string; onChange: (d: string)
   return (
     <>
       <Choice label={t("lasts")} value={plan} options={PLANS.map((p) => ({ value: p.value, label: t(p.w) }))} onChange={(v) => { setCustom(v === 0); onChange(v ? String(v) : ""); }} />
-      {custom && <NumberField whole label={t("number_days")} value={days} onChange={onChange} />}
+      {custom && <NumberField kind="whole" label={t("number_days")} value={days} onChange={onChange} />}
     </>
   );
 }

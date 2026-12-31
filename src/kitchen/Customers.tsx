@@ -62,15 +62,15 @@ function PeopleForm({ old, onClose }: { old: Headcount | null; onClose: () => vo
       <MealChoice value={f.meal} onChange={(meal) => change({ meal })} />
       <DateField label={t("date")} value={f.on} onChange={(on) => change({ on })} />
       <div className="pair">
-        <NumberField whole label={t("customers_n")} value={f.customers} onChange={(customers) => change({ customers })} />
-        <NumberField whole label={t("employees")} value={f.employees} onChange={(employees) => change({ employees })} />
+        <NumberField kind="whole" label={t("customers_n")} value={f.customers} onChange={(customers) => change({ customers })} />
+        <NumberField kind="whole" label={t("employees")} value={f.employees} onChange={(employees) => change({ employees })} />
       </div>
       <div className="lines">
         <h3>{t("contractors")}</h3>
         {f.lines.map((l) => (
           <div className="line" key={l.key}>
-            <Combo free label={t("contractor_name")} value={l.name} options={names} onText={(name) => setLine(l.key, { name })} onPick={(o) => setLine(l.key, { name: o.name })} />
-            <NumberField whole label={t("workers")} value={l.workers} onChange={(workers) => setLine(l.key, { workers })} />
+            <Combo free respell={!!old} label={t("contractor_name")} value={l.name} options={names} onText={(name) => setLine(l.key, { name })} onPick={(o) => setLine(l.key, { name: o.name })} />
+            <NumberField kind="whole" label={t("workers")} value={l.workers} onChange={(workers) => setLine(l.key, { workers })} />
             <IconButton icon="trash" label={t("remove")} onClick={() => change({ lines: f.lines.filter((x) => x !== l) })} />
           </div>
         ))}

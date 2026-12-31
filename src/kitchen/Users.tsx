@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { account, checkPassword, signInAddress, type Member, type Perms, type Role } from "../lib/api";
+import { useSite } from "../lib/config";
 import { useI18n } from "../lib/i18n";
 import { copyText, digits, makePassword } from "../lib/tools";
 import type { Word } from "../lib/words";
@@ -62,7 +63,7 @@ function AddUser({ onClose }: { onClose: () => void }) {
   const [role, setRole] = useState<Role>("chef");
   const [perms, setPerms] = useState(NONE);
   const [done, setDone] = useState(false);
-  const send = useSend();
+  const send = useSend(), site = useSite();
   const tried = useRef("");
   const job = useJob(async () => {
     const body = { action: "add_member", company: company.id, ...f, role, perms }, same = JSON.stringify(body);
@@ -77,7 +78,7 @@ function AddUser({ onClose }: { onClose: () => void }) {
   }, () => setDone(true));
   if (done) {
     const name = f.username.trim().toLowerCase();
-    const text = `${location.origin}\n${t("company_id")}: ${company.slug}\n${t("username")}: ${name}\n${t("password")}: ${f.password}`;
+    const text = `${site && `${site}\n`}${t("company_id")}: ${company.slug}\n${t("username")}: ${name}\n${t("password")}: ${f.password}`;
     return (
       <Dialog title={t("user_ready", { name: f.full_name.trim() })} onClose={onClose} actions={<><Button onClick={onClose}>{t("close")}</Button><Button look="main" icon="copy" onClick={() => { void copyText(text); toast(t("copied")); }}>{t("copy")}</Button></>}>
         <p>{t("user_ready_text")}</p>

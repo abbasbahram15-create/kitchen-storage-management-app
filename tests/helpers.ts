@@ -9,7 +9,7 @@ const DB = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 
 export const sql = (q: string) => execFileSync("psql", [DB, "-qAtX", "-v", "ON_ERROR_STOP=1", "-c", q], { encoding: "utf8" }).trim();
 
-export const client = (build = "999999") =>
+export const client = (build = "999999999") =>
   createClient(URL, PUBLIC_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { "x-app-build": build } },
@@ -35,7 +35,7 @@ export async function rpc<T = any>(c: SupabaseClient, name: string, args: Record
   return data as T;
 }
 
-export async function account(body: Record<string, unknown>, c?: SupabaseClient, build = "999999") {
+export async function account(body: Record<string, unknown>, c?: SupabaseClient, build = "999999999") {
   const token = c && (await c.auth.getSession()).data.session?.access_token;
   const res = await fetch(`${URL}/functions/v1/account`, {
     method: "POST",

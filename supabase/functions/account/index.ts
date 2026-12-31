@@ -18,11 +18,10 @@ class Refusal extends Error {
   }
 }
 
+/** The new keys first: Supabase is switching the old ones off, and they may still be there without working. */
 function envKey(plain: string, dictionary: string): string {
-  const direct = Deno.env.get(plain);
-  if (direct) return direct;
   const all = JSON.parse(Deno.env.get(dictionary) ?? "{}");
-  const key = all.default ?? Object.values(all)[0];
+  const key = all.default ?? Object.values(all)[0] ?? Deno.env.get(plain);
   if (!key) throw new Error(`Missing ${plain}`);
   return key as string;
 }

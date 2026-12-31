@@ -73,7 +73,7 @@ function CookForm({ onClose }: { onClose: () => void }) {
             <div className="line" key={l.key}>
               <Combo label={t("item")} value={l.item} options={items.filter((x) => (x.left ?? 1) > 0)} onText={(v) => setLine(l.key, { item: v })} onPick={(o) => setLine(l.key, { item: o.name })}
                 detail={(o) => o.left !== undefined && t("left_n", { n: qty(o.left, o.unit) })} empty={t("no_match")} error={tried && started && !item ? t("choose_item") : undefined} />
-              <NumberField exact={item?.unit ?? "kg"} label={t("amount")} suffix={item && t(item.unit)} value={l.qty} onChange={(v) => setLine(l.key, { qty: v })}
+              <NumberField kind={item?.unit ?? "kg"} label={t("amount")} suffix={item && t(item.unit)} value={l.qty} onChange={(v) => setLine(l.key, { qty: v })}
                 error={over ? t("not_enough", { n: qty(Math.max(0, left), item!.unit) }) : tried && started && !q ? t("err.amount") : undefined} help={item && left !== undefined ? t("left_n", { n: qty(Math.max(0, left), item.unit) }) : undefined} />
               <IconButton icon="trash" label={t("remove")} disabled={f.lines.length === 1} onClick={() => change({ lines: f.lines.filter((x) => x !== l) })} />
             </div>
@@ -95,7 +95,7 @@ function UsageForm({ old, onClose }: { old: Usage; onClose: () => void }) {
   const [deleting, setDeleting] = useState(false);
   const item = items.find((x) => fold(x.name) === fold(f.item)), unit = item?.unit ?? old.unit;
   const job = useJob(async () => {
-    await send("update_usage", { p_id: old.id, p_item: item?.id ?? null, p_dish: f.dish, p_meal: f.meal, p_qty: parseAmount(f.qty, unit === "piece"), p_on: f.on, p_rev: old.rev });
+    await send("update_usage", { p_id: old.id, p_item: item?.id ?? null, p_dish: f.dish, p_meal: f.meal, p_qty: parseAmount(f.qty, unit === "piece", old.qty), p_on: f.on, p_rev: old.rev });
     toast(t("saved"));
   }, onClose);
   if (deleting) return <Confirm title={t("confirm_delete")} text={t("confirm_delete_text")} action={t("delete")} run={() => send("delete_usage", { p_id: old.id })} onClose={onClose} onBack={() => setDeleting(false)} />;
@@ -104,7 +104,7 @@ function UsageForm({ old, onClose }: { old: Usage; onClose: () => void }) {
       <TextField label={t("dish")} value={f.dish} maxLength={80} onChange={(dish) => setF({ ...f, dish })} />
       <MealChoice value={f.meal} onChange={(meal) => setF({ ...f, meal })} />
       <Combo label={t("item")} value={f.item} options={items} onText={(v) => setF({ ...f, item: v })} onPick={(o) => setF({ ...f, item: o.name })} detail={(o) => o.left !== undefined && t("left_n", { n: qty(o.left, o.unit) })} empty={t("no_match")} />
-      <NumberField exact={unit} label={t("amount")} suffix={t(unit)} value={f.qty} onChange={(v) => setF({ ...f, qty: v })} />
+      <NumberField kind={unit} was={old.qty} label={t("amount")} suffix={t(unit)} value={f.qty} onChange={(v) => setF({ ...f, qty: v })} />
       <DateField label={t("cooked_on")} value={f.on} onChange={(on) => setF({ ...f, on })} />
       <p className="field-help">{t("whole_dish")}</p>
     </Dialog>

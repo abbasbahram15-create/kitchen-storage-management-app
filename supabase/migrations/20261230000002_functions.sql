@@ -13,12 +13,12 @@ create type app.actor as (
   p_received int, p_used int, p_available int, p_customers int, p_reports int, sees_prices boolean
 );
 
--- Refuses builds older than the published minimum, so skipping the update screen gains nothing.
+-- Refuses every version older than the published one, so skipping the update screen gains nothing.
 create function app.check_build() returns void
 language plpgsql stable set search_path = '' as $$
 declare v text := coalesce(nullif(current_setting('request.headers', true), '')::json ->> 'x-app-build', '');
 begin
-  if (select min_build from app.config) > (case when v ~ '^[0-9]{1,9}$' then v::int else 0 end) then
+  if (select build from app.config) > (case when v ~ '^[0-9]{1,9}$' then v::int else 0 end) then
     perform app.fail('update');
   end if;
 end $$;
@@ -523,8 +523,16 @@ begin
     if l.workers is null or l.workers <> trunc(l.workers) or l.workers not between 1 and 1000000 then
       perform app.fail('people');
     end if;
-    insert into app.contractors as c (company_id, name) values (p_company, v_name)
-      on conflict (company_id, name_key) do update set name = excluded.name where p_respell and c.name <> excluded.name;
+    insert into app.contractors (company_id, name) values (p_company, v_name) on conflict (company_id, name_key) do nothing;
+    if p_respell then
+      update app.contractors set name = v_name
+        where company_id = p_company and name_key = app.name_key(v_name) and name <> v_name returning id into v_id;
+      -- The name changed in every entry that has it, so a form opened before this must not put the old one back.
+      if found then
+        update app.headcounts h set rev = h.rev + 1 from app.contractor_counts k
+          where k.company_id = p_company and k.contractor_id = v_id and h.company_id = p_company and h.id = k.headcount_id;
+      end if;
+    end if;
     select id into v_id from app.contractors where company_id = p_company and name_key = app.name_key(v_name);
     begin
       insert into app.contractor_counts values (p_company, p_head, v_id, l.workers::int);
@@ -1102,9 +1110,10 @@ begin
   if coalesce(p ->> 'whatsapp', '') !~ '^[0-9]{0,15}$' or coalesce(p ->> 'phone', '') !~ '^[0-9+ ()-]{0,25}$' then perform app.fail('phone'); end if;
   if coalesce(p ->> 'email', '') !~ '^([^@\s]+@[^@\s]+\.[^@\s]+)?$' or char_length(p ->> 'email') > 120 then perform app.fail('email'); end if;
   if char_length(coalesce(p ->> 'notice', '')) > 300 then perform app.fail('note'); end if;
+  if coalesce(p ->> 'site', '') !~ '^(https://[^\s/]+\.[^\s]{2,200})?$' then perform app.fail('site'); end if;
   if coalesce(p ->> 'price_month', '') !~ '^[0-9]{1,6}(\.[0-9]{1,2})?$' or coalesce(p ->> 'price_year', '') !~ '^[0-9]{1,6}(\.[0-9]{1,2})?$' then perform app.fail('cost'); end if;
   update app.config set whatsapp = coalesce(p ->> 'whatsapp', ''), phone = coalesce(p ->> 'phone', ''),
-    email = coalesce(p ->> 'email', ''), notice = btrim(coalesce(p ->> 'notice', '')),
+    email = coalesce(p ->> 'email', ''), notice = btrim(coalesce(p ->> 'notice', '')), site = coalesce(p ->> 'site', ''),
     price_month = (p ->> 'price_month')::numeric, price_year = (p ->> 'price_year')::numeric
     where id; -- the data API refuses updates without a condition
 end $$;
